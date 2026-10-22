@@ -171,6 +171,12 @@ rm -rf ~/Library/Developer/XCTestDevices/*
 - Inspect both deterministic production galleries with `--preview-screen dashboard-cards` and `--preview-screen widgets`.
 - For App Intent changes, add a widget and open Edit Widget in the simulator when possible. Treat simulator inspection as partial evidence; the system owns this UI, and physical-device behavior, picker grouping, tint modes, VoiceOver, and existing-widget migration still require device validation.
 
+## Release Version Settings
+
+- Set `MARKETING_VERSION` (public release version) and `CURRENT_PROJECT_VERSION` (local build number) on the Homestead project for both Debug and Release. App, extension, and test targets inherit these values; do not add target overrides.
+- Change the public version intentionally before archiving for a new App Store version. Publishing a release does not automatically advance it. In Xcode, select the project rather than an individual target, then edit Build Settings > Versioning.
+- Xcode Cloud automatically increments its cloud build number on each run. Local archives use the project build number unless the distribution flow manages it; ensure a fresh build number before another upload for the same release version.
+
 ## Commit Behavior
 
 - Keep commits focused and name the user-visible or architectural outcome.
