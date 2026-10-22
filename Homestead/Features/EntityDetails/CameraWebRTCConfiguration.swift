@@ -5,9 +5,8 @@
 enum CameraWebRTCConfiguration {
     // MARK: - Initialization
     private static let registerFieldTrials: Void = {
-        // The pinned SDK exposes field trials through this global API only.
         // Register before constructing either configuration or the shared factory.
-        RTCInitFieldTrialDictionary([kRTCFieldTrialUseNWPathMonitor: kRTCFieldTrialEnabledValue])
+        HomesteadRegisterCameraWebRTCFieldTrials()
     }()
 
     static func registerBeforeCreatingFactory() {
