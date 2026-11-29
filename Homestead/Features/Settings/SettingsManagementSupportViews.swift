@@ -1,17 +1,25 @@
 import SwiftUI
+import UIKit
 
 private struct SettingsRowIcon: View {
     let systemImage: String
     let tint: Color
 
     var body: some View {
-        Image(systemName: systemImage)
+        Image(systemName: filledSystemImage)
+            .resizable()
             .symbolRenderingMode(.monochrome)
-            .font(.system(size: 14, weight: .medium))
+            .scaledToFit()
             .foregroundStyle(.white)
+            .frame(width: 18, height: 16)
             .frame(width: 28, height: 28)
             .background(tint.gradient, in: RoundedRectangle(cornerRadius: 8))
             .accessibilityHidden(true)
+    }
+
+    private var filledSystemImage: String {
+        let filledName = "\(systemImage).fill"
+        return UIImage(systemName: filledName) == nil ? systemImage : filledName
     }
 }
 
