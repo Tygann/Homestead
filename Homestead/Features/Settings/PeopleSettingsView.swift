@@ -277,7 +277,7 @@ struct PersonPresenceDetailView: View {
                         surfaceContext: surfaceContext
                     )
                 } label: {
-                    SettingsNavigationRowLabel("Entity Details", systemImage: "info.circle")
+                    SettingsNavigationRowLabel("Entity Details", systemImage: "info.circle", tint: .gray)
                 }
             }
             .homesteadListRowSurface()

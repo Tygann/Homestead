@@ -55,7 +55,7 @@ struct NativeNotificationSettingsView: View {
                     Button {
                         openIOSNotificationSettings()
                     } label: {
-                        SettingsNavigationRowLabel("Notification Settings", systemImage: "gearshape")
+                        SettingsNavigationRowLabel("Notification Settings", systemImage: "gearshape", tint: .gray)
                     }
                     .buttonStyle(.plain)
                     .accessibilityHint("Opens Homestead’s notification settings in the Settings app")

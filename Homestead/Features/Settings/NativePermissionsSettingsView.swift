@@ -56,7 +56,7 @@ struct NativePermissionsSettingsView: View {
                 Button {
                     openIOSSettings()
                 } label: {
-                    SettingsNavigationRowLabel("Homestead Settings", systemImage: "gearshape")
+                    SettingsNavigationRowLabel("Homestead Settings", systemImage: "gearshape", tint: .gray)
                 }
                 .buttonStyle(.plain)
                 .accessibilityHint("Opens Homestead’s permissions in the Settings app")

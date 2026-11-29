@@ -44,7 +44,7 @@ struct SettingsView: View {
                 NavigationLink {
                     HomesteadPlusView()
                 } label: {
-                    SettingsNavigationRowLabel(systemImage: "house.and.flag") {
+                    SettingsNavigationRowLabel(systemImage: "house.and.flag", tint: .indigo) {
                         HStack {
                             Text("Homestead+")
                             Spacer()
@@ -59,25 +59,25 @@ struct SettingsView: View {
                 NavigationLink {
                     DevicesAndServicesManagementView()
                 } label: {
-                    SettingsNavigationRowLabel("Devices & Services", systemImage: "laptopcomputer.and.iphone")
+                    SettingsNavigationRowLabel("Devices & Services", systemImage: "laptopcomputer.and.iphone", tint: .blue)
                 }
 
                 NavigationLink {
                     AutomationsAndScenesManagementView()
                 } label: {
-                    SettingsNavigationRowLabel("Automations & Scenes", systemImage: "sparkles")
+                    SettingsNavigationRowLabel("Automations & Scenes", systemImage: "sparkles", tint: .purple)
                 }
 
                 NavigationLink {
                     AppsSettingsView()
                 } label: {
-                    SettingsNavigationRowLabel("Apps", systemImage: "puzzlepiece.extension")
+                    SettingsNavigationRowLabel("Apps", systemImage: "puzzlepiece.extension", tint: .indigo)
                 }
 
                 NavigationLink {
                     UpdatesSettingsView()
                 } label: {
-                    SettingsNavigationRowLabel(systemImage: "arrow.triangle.2.circlepath.circle") {
+                    SettingsNavigationRowLabel(systemImage: "arrow.triangle.2.circlepath.circle", tint: .blue) {
                         HStack {
                             Text("Updates")
                             Spacer()
@@ -96,7 +96,7 @@ struct SettingsView: View {
                 NavigationLink {
                     LogbookSettingsView()
                 } label: {
-                    SettingsNavigationRowLabel("Activity", systemImage: "list.bullet.clipboard")
+                    SettingsNavigationRowLabel("Activity", systemImage: "list.bullet.clipboard", tint: .teal)
                 }
             }
 
@@ -104,11 +104,11 @@ struct SettingsView: View {
                 NavigationLink {
                     AppearanceSettingsView()
                 } label: {
-                    SettingsNavigationRowLabel("Appearance", systemImage: "circle.righthalf.filled")
+                    SettingsNavigationRowLabel("Appearance", systemImage: "circle.righthalf.filled", tint: .black)
                 }
 
                 NavigationLink(value: SettingsRoute.dashboards) {
-                    SettingsNavigationRowLabel("Dashboards", systemImage: "rectangle.grid.2x2")
+                    SettingsNavigationRowLabel("Dashboards", systemImage: "rectangle.grid.2x2", tint: .indigo)
                 }
             }
 
@@ -116,25 +116,25 @@ struct SettingsView: View {
                 NavigationLink {
                     NativeNotificationSettingsView()
                 } label: {
-                    SettingsNavigationRowLabel("Notifications", systemImage: "bell.badge")
+                    SettingsNavigationRowLabel("Notifications", systemImage: "bell.badge", tint: .red)
                 }
 
                 NavigationLink {
                     ActionConfirmationSettingsView()
                 } label: {
-                    SettingsNavigationRowLabel("Safety", systemImage: "hand.raised.circle")
+                    SettingsNavigationRowLabel("Safety", systemImage: "hand.raised.circle", tint: .orange)
                 }
 
                 NavigationLink {
                     NativePermissionsSettingsView()
                 } label: {
-                    SettingsNavigationRowLabel("Privacy & Permissions", systemImage: "hand.raised")
+                    SettingsNavigationRowLabel("Privacy & Permissions", systemImage: "hand.raised", tint: .blue)
                 }
 
                 NavigationLink {
                     ICloudSyncSettingsView()
                 } label: {
-                    SettingsNavigationRowLabel("iCloud", systemImage: "icloud")
+                    SettingsNavigationRowLabel("iCloud", systemImage: "icloud", tint: .blue)
                 }
             }
 
@@ -143,19 +143,19 @@ struct SettingsView: View {
                     item: HomesteadDistributionPresentation.publicInstallURL,
                     preview: SharePreview("Homestead")
                 ) {
-                    SettingsNavigationRowLabel("Share Homestead", systemImage: "square.and.arrow.up")
+                    SettingsNavigationRowLabel("Share Homestead", systemImage: "square.and.arrow.up", tint: .blue)
                 }
                 .buttonStyle(.plain)
 
                 Button {
                     isShowingRatePlaceholder = true
                 } label: {
-                    SettingsNavigationRowLabel("Rate Homestead", systemImage: "star")
+                    SettingsNavigationRowLabel("Rate Homestead", systemImage: "star", tint: .purple)
                 }
                 .buttonStyle(.plain)
 
                 NavigationLink(destination: AboutView()) {
-                    SettingsNavigationRowLabel("About", systemImage: "info.circle")
+                    SettingsNavigationRowLabel("About", systemImage: "info.circle", tint: .gray)
                 }
             }
         }

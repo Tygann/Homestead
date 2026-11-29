@@ -25,7 +25,7 @@ struct HomeAssistantSettingsView: View {
                     NavigationLink {
                         HomeAssistantDiagnosticsView()
                     } label: {
-                        SettingsNavigationRowLabel("Support & Diagnostics", systemImage: "stethoscope")
+                        SettingsNavigationRowLabel("Support & Diagnostics", systemImage: "stethoscope", tint: .teal)
                     }
                 }
             }

@@ -1,16 +1,38 @@
 import SwiftUI
 
+private struct SettingsRowIcon: View {
+    let systemImage: String
+    let tint: Color
+
+    var body: some View {
+        Image(systemName: systemImage)
+            .symbolRenderingMode(.monochrome)
+            .font(.system(size: 14, weight: .medium))
+            .foregroundStyle(.white)
+            .frame(width: 28, height: 28)
+            .background(tint.gradient, in: RoundedRectangle(cornerRadius: 8))
+            .accessibilityHidden(true)
+    }
+}
+
 struct SettingsNavigationRowLabel<Title: View>: View {
     let systemImage: String
+    let tint: Color
     @ViewBuilder let title: () -> Title
 
-    init(_ title: String, systemImage: String) where Title == Text {
+    init(_ title: String, systemImage: String, tint: Color) where Title == Text {
         self.systemImage = systemImage
+        self.tint = tint
         self.title = { Text(title) }
     }
 
-    init(systemImage: String, @ViewBuilder title: @escaping () -> Title) {
+    init(
+        systemImage: String,
+        tint: Color,
+        @ViewBuilder title: @escaping () -> Title
+    ) {
         self.systemImage = systemImage
+        self.tint = tint
         self.title = title
     }
 
@@ -19,9 +41,7 @@ struct SettingsNavigationRowLabel<Title: View>: View {
             title()
                 .foregroundStyle(.primary)
         } icon: {
-            Image(systemName: systemImage)
-                .foregroundStyle(Color.accentColor)
-                .frame(width: 28)
+            SettingsRowIcon(systemImage: systemImage, tint: tint)
         }
     }
 }
@@ -45,9 +65,7 @@ struct SettingsManagementOverviewRow: View {
             }
             .padding(.vertical, AppSpacing.xSmall)
         } icon: {
-            Image(systemName: systemImage)
-                .foregroundStyle(Color.accentColor)
-                .frame(width: 28)
+            SettingsRowIcon(systemImage: systemImage, tint: .accentColor)
         }
     }
 }
