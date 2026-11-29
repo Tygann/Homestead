@@ -103,6 +103,7 @@ Use the repo-owned `homestead-ios-verify` skill for code, test, documentation, a
 - Keep commits focused.
 - After completing a self-contained requested change, default to committing it once relevant verification passes, unless the user asks not to commit, the work is exploratory or unfinished, verification fails, or unrelated user changes would make a focused commit unsafe.
 - If a completed change is not committed, explain why and leave the worktree state clear.
+- For cross-device handoffs, verify the intended branch or pull request before resuming. When publishing verified, scoped changes is authorized, push the task branch and record its published branch or pull request, verification, and next step. Flag anything that still requires the original device.
 - Update `Docs/DEVELOPMENT_LOG.md` only for meaningful architecture, performance, feature, or workflow milestones.
 
 ## Current Priorities
