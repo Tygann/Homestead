@@ -1,1 +1,1 @@
-• Added the build number to Settings → About.
+• Refined the Settings row icons for more consistent sizing.
