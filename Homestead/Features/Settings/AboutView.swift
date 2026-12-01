@@ -2,6 +2,7 @@ import SwiftUI
 
 struct AboutView: View {
     private let version = Bundle.main.shortVersionString
+    private let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String
 
     var body: some View {
         List {
@@ -17,7 +18,13 @@ struct AboutView: View {
                         .font(.largeTitle)
                         .fontWeight(.bold)
 
-                    Text("Version \(version)")
+                    Group {
+                        if let build, !build.isEmpty {
+                            Text("Version \(version) (\(build))")
+                        } else {
+                            Text("Version \(version)")
+                        }
+                    }
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
