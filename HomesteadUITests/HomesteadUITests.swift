@@ -23,6 +23,32 @@ final class HomesteadUITests: XCTestCase {
     }
 
     @MainActor
+    func testSettingsNotificationsRow() {
+        let app = XCUIApplication()
+        for appearance in ["light", "dark"] {
+            app.launchArguments = ["--preview-screen", "settings", "--preview-appearance", appearance]
+            app.launch()
+
+            let root = app.staticTexts["Root Settings"]
+            XCTAssertTrue(root.waitForExistence(timeout: 10))
+            root.tap()
+
+            let notifications = app.staticTexts["Notifications"]
+            for _ in 0..<5 {
+                if notifications.isHittable { break }
+                app.swipeUp()
+            }
+            XCTAssertTrue(notifications.isHittable)
+
+            let screenshot = XCTAttachment(screenshot: app.screenshot())
+            screenshot.name = "Homestead Settings - \(appearance)"
+            screenshot.lifetime = .keepAlways
+            add(screenshot)
+            app.terminate()
+        }
+    }
+
+    @MainActor
     func testExample() throws {
         // UI tests must launch the application that they test.
         let app = XCUIApplication()
