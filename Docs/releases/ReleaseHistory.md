@@ -32,7 +32,7 @@ Downloads are cached in `~/Library/Caches/Homestead/WebRTCSymbols` (override wit
 
 Write notes for the audience and channel:
 
-- TestFlight notes may include a short `Please test` section because testers are being asked to exercise specific flows.
+- Use short lines beginning with a literal `•` and a space for new TestFlight notes. Add a testing instruction only when an important check would otherwise be easy to miss.
 - Public App Store notes should skip tester instructions and focus on what changed, what is new, and what improved.
 - Lead with new features or the highest-value user-visible changes. Put polish, performance, reliability, and bug fixes after that unless they are the main reason for the release.
 - Avoid generic "bug fixes and improvements" when significant product changes shipped. Name the changes in plain user-facing language.

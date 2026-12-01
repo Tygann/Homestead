@@ -93,7 +93,7 @@ Use the repo-owned `homestead-ios-verify` skill for code, test, documentation, a
 
 ## Release Notes
 
-- For each tester-visible iOS change, update `TestFlight/WhatToTest.en-US.txt` in the same change. Keep concise tester-facing changes and focused checks for the upcoming build. Compare against the newest confirmed TestFlight build's source and retain other changes still pending for that build.
+- For each tester-visible iOS change, update `TestFlight/WhatToTest.en-US.txt` in the same change. Use short tester-facing lines that start with a literal `•` and a space. Add explicit testing instructions only when an important check would otherwise be easy to miss. Compare against the newest confirmed TestFlight build's source and retain other changes still pending for that build.
 - Xcode Cloud reads this file when distributing the build to TestFlight. For an authorized upload outside Xcode Cloud, use the same text in that exact build's What to Test field in App Store Connect. Verify it was saved before calling notes published. Record the actual uploaded build and source in release history.
 
 - When providing TestFlight or App Store update notes, put the pasteable user-facing copy in a fenced plain-text code block so the user can copy it directly instead of extracting it from rendered Markdown.
