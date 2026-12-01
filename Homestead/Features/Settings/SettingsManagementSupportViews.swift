@@ -11,7 +11,7 @@ private struct SettingsRowIcon: View {
             .symbolRenderingMode(.monochrome)
             .scaledToFit()
             .foregroundStyle(.white)
-            .frame(width: 18, height: 16)
+            .frame(width: 20, height: 18)
             .frame(width: 28, height: 28)
             .background(tint.gradient, in: RoundedRectangle(cornerRadius: 8))
             .accessibilityHidden(true)

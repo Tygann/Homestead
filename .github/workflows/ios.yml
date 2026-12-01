@@ -1,0 +1,62 @@
+name: Homestead iOS verification
+on:
+  pull_request:
+    paths:
+      - 'Homestead/**'
+      - 'HomesteadNotificationContent/**'
+      - 'HomesteadWidgets/**'
+      - 'Shared/**'
+      - 'Vendor/**'
+      - 'AppIcon.icon/**'
+      - 'Homestead.xcodeproj/**'
+      - 'HomesteadUITests/**'
+      - '.github/workflows/ios.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  settings-smoke:
+    runs-on: xcode-27
+    timeout-minutes: 30
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.1.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Select iPhone 17 Simulator
+        run: |
+          simulator_id=$(xcrun simctl list devices available -j | python3 -c '
+          import json, sys
+          devices = json.load(sys.stdin)["devices"].get("com.apple.CoreSimulator.SimRuntime.iOS-27-2", [])
+          matches = [device["udid"] for device in devices if device["name"] == "iPhone 17"]
+          if len(matches) != 1:
+              sys.exit("Expected an iPhone 17 with iOS 27.2")
+          print(matches[0])
+          ')
+          echo "SIMULATOR_ID=$simulator_id" >> "$GITHUB_ENV"
+      - name: Build Homestead and verify the Settings row
+        run: |
+          xcodebuild test -project Homestead.xcodeproj -scheme Homestead -configuration Debug \
+            -destination "platform=iOS Simulator,id=$SIMULATOR_ID" \
+            -only-testing:HomesteadUITests/HomesteadUITests/testSettingsNotificationsRow \
+            -parallel-testing-enabled NO \
+            -resultBundlePath "$RUNNER_TEMP/HomesteadSettings.xcresult"
+      - name: Export Settings screenshots
+        if: always()
+        run: |
+          if test -d "$RUNNER_TEMP/HomesteadSettings.xcresult"; then
+            xcrun xcresulttool export attachments \
+              --path "$RUNNER_TEMP/HomesteadSettings.xcresult" \
+              --output-path "$RUNNER_TEMP/HomesteadSettingsScreenshots"
+          fi
+      - name: Save Simulator results and screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: HomesteadSettings
+          path: |
+            ${{ runner.temp }}/HomesteadSettings.xcresult
+            ${{ runner.temp }}/HomesteadSettingsScreenshots
