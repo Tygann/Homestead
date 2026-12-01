@@ -1,8 +1,1 @@
-This update polishes Settings and improves how Home Assistant notifications open the app.
-
-- Settings rows use filled icons where available. Wide icons, including Homestead+, fit inside their colored tiles.
-- Notification actions that include a destination open Homestead and navigate to it.
-
-Please test:
-- Open Settings in light and dark appearance and check the Homestead+ icon and other Settings rows.
-- If you use Home Assistant notification actions, check that an action with a destination opens the expected screen.
+• Added the build number to Settings → About.
