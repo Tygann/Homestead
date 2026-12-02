@@ -35,7 +35,7 @@ struct AppearanceSettingsView: View {
         @Bindable var tabSettings = tabSettings
 
         return Section {
-            Picker("Appearance", selection: $appearanceSettings.appearanceMode) {
+            Picker("Theme", selection: $appearanceSettings.appearanceMode) {
                 ForEach(HomesteadAppearanceMode.allCases) { mode in
                     Text(mode.displayName)
                         .tag(mode)
