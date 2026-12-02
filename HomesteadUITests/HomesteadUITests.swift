@@ -49,6 +49,24 @@ final class HomesteadUITests: XCTestCase {
     }
 
     @MainActor
+    func testAppearanceThemePicker() {
+        let app = XCUIApplication()
+        for appearance in ["light", "dark"] {
+            app.launchArguments = ["--preview-screen", "appearance", "--preview-appearance", appearance]
+            app.launch()
+
+            XCTAssertTrue(app.navigationBars["Appearance"].waitForExistence(timeout: 10))
+            XCTAssertTrue(app.staticTexts["Theme"].exists || app.buttons["Theme"].exists)
+
+            let screenshot = XCTAttachment(screenshot: app.screenshot())
+            screenshot.name = "Homestead Theme picker - \(appearance)"
+            screenshot.lifetime = .keepAlways
+            add(screenshot)
+            app.terminate()
+        }
+    }
+
+    @MainActor
     func testExample() throws {
         // UI tests must launch the application that they test.
         let app = XCUIApplication()

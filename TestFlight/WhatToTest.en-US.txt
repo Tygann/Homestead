@@ -1,1 +1,1 @@
-• Refined the Settings row icons for more consistent sizing.
+• Renamed the picker in Settings → Appearance to Theme.

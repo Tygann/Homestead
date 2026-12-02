@@ -37,11 +37,12 @@ jobs:
           print(matches[0])
           ')
           echo "SIMULATOR_ID=$simulator_id" >> "$GITHUB_ENV"
-      - name: Build Homestead and verify the Settings row
+      - name: Build Homestead and verify Settings
         run: |
           xcodebuild test -project Homestead.xcodeproj -scheme Homestead -configuration Debug \
             -destination "platform=iOS Simulator,id=$SIMULATOR_ID" \
             -only-testing:HomesteadUITests/HomesteadUITests/testSettingsNotificationsRow \
+            -only-testing:HomesteadUITests/HomesteadUITests/testAppearanceThemePicker \
             -parallel-testing-enabled NO \
             -resultBundlePath "$RUNNER_TEMP/HomesteadSettings.xcresult"
       - name: Export Settings screenshots
