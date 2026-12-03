@@ -2247,7 +2247,7 @@ struct HomesteadTests {
         }
         #expect(overview.triggers.map(\.title) == ["When Entryway Occupancy is on"])
         #expect(overview.conditions.map(\.title) == ["Only if Tyler is home"])
-        #expect(overview.actions.map(\.title) == ["Turn On light"])
+        #expect(overview.actions.map(\.title) == ["Turn on light"])
         #expect(overview.actions.map(\.subtitle) == ["Entryway Lamp"])
 
         let modernOverview = HAAutomationOverviewBuilder.make(config: [
@@ -2351,7 +2351,7 @@ struct HomesteadTests {
         let conditionAction = try #require(legacyScriptOverview.actions.first)
         #expect(conditionAction.title == "Test if 1 condition matches")
         #expect(conditionAction.groups[0].steps.map(\.title) == ["Is not in zone"])
-        #expect(conditionAction.groups[0].steps.map(\.subtitle) == ["Tyler • Melissa"])
+        #expect(conditionAction.groups[0].steps.map(\.subtitle) == ["Melissa • Tyler"])
         #expect(legacyScriptOverview.actions[1].subtitle == "Upstairs • Downstairs")
         #expect(legacyScriptOverview.actions[2].subtitle == "Ground Floor")
         #expect(legacyScriptOverview.actions[3].subtitle == "Hall Thermostat • Preset: Away")
@@ -3733,7 +3733,7 @@ struct HomesteadTests {
         #expect(unavailable.isAvailable == false)
         #expect(unavailable.displaySubtitle == "Sensor unavailable")
         #expect(textState.formattedValue == "Authorized Always")
-        #expect(coordinateState.formattedValue == "37.3349°, -122.009°")
+        #expect(coordinateState.formattedValue == "37.33490°, -122.00900°")
         #expect(coordinateState.activityFormattedValue == "Location Updated")
         #expect(unrelatedCommaSeparatedState.formattedValue == "37.3349,-122.009,0")
         #expect(lowBattery.isAlerting == true)
@@ -4767,6 +4767,24 @@ struct HomesteadTests {
                 areaName: nil,
                 deviceName: nil,
                 icon: .sfSymbol("thermometer.medium", provenance: .haSemanticMapping),
+                gauge: WidgetGaugePresentation(
+                    value: 72.4,
+                    lowerBound: 0,
+                    upperBound: 120,
+                    valueText: "72.4",
+                    unitText: "°F",
+                    status: .nominal,
+                    statusDisplayText: "Comfortable",
+                    sections: [
+                        WidgetGaugeSection(lowerBound: 0, upperBound: 40, color: .blue),
+                        WidgetGaugeSection(lowerBound: 40, upperBound: 60, color: .blue),
+                        WidgetGaugeSection(lowerBound: 60, upperBound: 80, color: .green),
+                        WidgetGaugeSection(lowerBound: 80, upperBound: 100, color: .orange),
+                        WidgetGaugeSection(lowerBound: 100, upperBound: 120, color: .orange)
+                    ],
+                    accessibilityLabel: "Temperature gauge",
+                    accessibilityValue: "72.4°F"
+                ),
                 historyChartInterpolationStyle: .smooth,
                 chartAccentColor: .orange
             )
@@ -4890,9 +4908,11 @@ struct HomesteadTests {
             defaults: defaults,
             tokenStore: tokenStore
         )
-        settings.internalURL = "http://homeassistant.local:8123"
         settings.externalURL = "https://home.example.com"
-        settings.homeNetworkName = "Home Wi-Fi"
+        settings.saveInternalURLSettings(
+            internalURL: "http://homeassistant.local:8123",
+            internalNetworkSSIDs: ["Home Wi-Fi"]
+        )
 
         let restoredSettings = HAConnectionSettings(
             defaults: defaults,
@@ -6058,7 +6078,12 @@ struct HomesteadTests {
 
     @MainActor
     @Test func selectOptionRoutesByHomeAssistantEntityDomain() async throws {
+        let options: [String: JSONValue] = ["options": .array([.string("Home"), .string("Away")])]
         let stateStore = HAStateStore()
+        stateStore.applySnapshot([
+            HAEntityDTO(entityID: "select.house_mode", state: "Home", attributes: options),
+            HAEntityDTO(entityID: "input_select.house_mode", state: "Away", attributes: options)
+        ])
         let webSocketClient = StubHAWebSocketClient()
         let service = HomeAssistantService(
             stateStore: stateStore,
@@ -6076,6 +6101,7 @@ struct HomesteadTests {
         #expect(webSocketClient.callServiceInvocations.map(\.domain) == ["select", "input_select"])
         #expect(webSocketClient.callServiceInvocations.map(\.service) == ["select_option", "select_option"])
         #expect(webSocketClient.callServiceInvocations.map(\.entityID) == ["select.house_mode", "input_select.house_mode"])
+        try #require(webSocketClient.callServiceInvocations.count == 2)
         #expect(webSocketClient.callServiceInvocations[0].serviceData["option"] == .string("Away"))
         #expect(webSocketClient.callServiceInvocations[1].serviceData["option"] == .string("Home"))
     }
@@ -6088,7 +6114,11 @@ struct HomesteadTests {
             attributes: ["has_date": .bool(false), "has_time": .bool(true)]
         )
         let stateStore = HAStateStore()
-        stateStore.applySnapshot([helperTime])
+        stateStore.applySnapshot([
+            HAEntityDTO(entityID: "input_number.target_humidity", state: "40", attributes: [:]),
+            HAEntityDTO(entityID: "input_text.guest_message", state: "Hello", attributes: [:]),
+            helperTime
+        ])
         let webSocketClient = StubHAWebSocketClient()
         let service = HomeAssistantService(
             stateStore: stateStore,
@@ -6106,6 +6136,7 @@ struct HomesteadTests {
 
         #expect(webSocketClient.callServiceInvocations.map(\.domain) == ["input_number", "input_text", "input_datetime"])
         #expect(webSocketClient.callServiceInvocations.map(\.service) == ["set_value", "set_value", "set_datetime"])
+        try #require(webSocketClient.callServiceInvocations.count == 3)
         #expect(webSocketClient.callServiceInvocations[0].serviceData["value"] == .number(45))
         #expect(webSocketClient.callServiceInvocations[1].serviceData["value"] == .string("Welcome"))
         #expect(webSocketClient.callServiceInvocations[2].serviceData["time"] == .string("22:30:00"))
