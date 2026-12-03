@@ -1,7 +1,7 @@
 """Select hosted PR checks from a NUL-delimited list of changed paths."""
+import argparse
 import os
 import subprocess
-import sys
 
 SUITES = {
     "connection": (
@@ -22,10 +22,11 @@ SETTINGS = (
 )
 
 
-def select_checks(paths, *, full_plan=False):
+def select_checks(paths, *, full_plan=False, full_ios=False):
     groups = set(SUITES) if full_plan else set()
-    settings = worker = bool(full_plan)
-    all_unit_tests = False
+    settings = full_plan or full_ios
+    worker = full_plan
+    all_unit_tests = full_ios
 
     for path in paths:
         if path.startswith("api/"):
@@ -35,7 +36,8 @@ def select_checks(paths, *, full_plan=False):
             "Scripts/ci_verification_plan.py",
             "Scripts/test_ci_verification_plan.py",
         }:
-            groups.update(SUITES)
+            # Exercise the full simulator selection on PRs changing CI itself.
+            all_unit_tests = True
             settings = worker = True
         elif path.startswith(("Homestead.xcodeproj/", "Vendor/", "Homestead/App/")):
             groups.update(SUITES)
@@ -102,9 +104,14 @@ def changed_paths(base):
 
 
 def main():
-    base = sys.argv[1] if len(sys.argv) > 1 else ""
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("base", nargs="?", help="Base commit for a focused PR plan")
+    parser.add_argument("--full-ios", action="store_true", help="Run the full unit target and Settings smoke tests")
+    args = parser.parse_args()
     selectors, settings, worker = select_checks(
-        changed_paths(base) if base else (), full_plan=not base
+        changed_paths(args.base) if args.base else (),
+        full_plan=not args.base and not args.full_ios,
+        full_ios=args.full_ios,
     )
     with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
         print(f"selectors={' '.join(selectors)}", file=output)
