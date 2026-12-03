@@ -2,13 +2,16 @@ name: Homestead iOS verification
 on:
   pull_request:
   workflow_dispatch:
+  schedule:
+    - cron: '17 2 * * 1'
+      timezone: 'America/Chicago'
 
 permissions:
   contents: read
 
 concurrency:
-  group: homestead-verification-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  group: homestead-verification-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   changes:
@@ -32,6 +35,8 @@ jobs:
         run: |
           if [[ "$EVENT_NAME" == pull_request ]]; then
             python3 Scripts/ci_verification_plan.py HEAD^1
+          elif [[ "$EVENT_NAME" == schedule ]]; then
+            python3 Scripts/ci_verification_plan.py --full-ios
           else
             python3 Scripts/ci_verification_plan.py
           fi
