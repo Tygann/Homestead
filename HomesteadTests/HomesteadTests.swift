@@ -2247,7 +2247,7 @@ struct HomesteadTests {
         }
         #expect(overview.triggers.map(\.title) == ["When Entryway Occupancy is on"])
         #expect(overview.conditions.map(\.title) == ["Only if Tyler is home"])
-        #expect(overview.actions.map(\.title) == ["Turn On light"])
+        #expect(overview.actions.map(\.title) == ["Turn on light"])
         #expect(overview.actions.map(\.subtitle) == ["Entryway Lamp"])
 
         let modernOverview = HAAutomationOverviewBuilder.make(config: [
@@ -2351,7 +2351,7 @@ struct HomesteadTests {
         let conditionAction = try #require(legacyScriptOverview.actions.first)
         #expect(conditionAction.title == "Test if 1 condition matches")
         #expect(conditionAction.groups[0].steps.map(\.title) == ["Is not in zone"])
-        #expect(conditionAction.groups[0].steps.map(\.subtitle) == ["Tyler • Melissa"])
+        #expect(conditionAction.groups[0].steps.map(\.subtitle) == ["Melissa • Tyler"])
         #expect(legacyScriptOverview.actions[1].subtitle == "Upstairs • Downstairs")
         #expect(legacyScriptOverview.actions[2].subtitle == "Ground Floor")
         #expect(legacyScriptOverview.actions[3].subtitle == "Hall Thermostat • Preset: Away")
@@ -3733,7 +3733,7 @@ struct HomesteadTests {
         #expect(unavailable.isAvailable == false)
         #expect(unavailable.displaySubtitle == "Sensor unavailable")
         #expect(textState.formattedValue == "Authorized Always")
-        #expect(coordinateState.formattedValue == "37.3349°, -122.009°")
+        #expect(coordinateState.formattedValue == "37.33490°, -122.00900°")
         #expect(coordinateState.activityFormattedValue == "Location Updated")
         #expect(unrelatedCommaSeparatedState.formattedValue == "37.3349,-122.009,0")
         #expect(lowBattery.isAlerting == true)
@@ -4767,6 +4767,24 @@ struct HomesteadTests {
                 areaName: nil,
                 deviceName: nil,
                 icon: .sfSymbol("thermometer.medium", provenance: .haSemanticMapping),
+                gauge: WidgetGaugePresentation(
+                    value: 72.4,
+                    lowerBound: 0,
+                    upperBound: 120,
+                    valueText: "72.4",
+                    unitText: "°F",
+                    status: .nominal,
+                    statusDisplayText: "Comfortable",
+                    sections: [
+                        WidgetGaugeSection(lowerBound: 0, upperBound: 40, color: .blue),
+                        WidgetGaugeSection(lowerBound: 40, upperBound: 60, color: .blue),
+                        WidgetGaugeSection(lowerBound: 60, upperBound: 80, color: .green),
+                        WidgetGaugeSection(lowerBound: 80, upperBound: 100, color: .orange),
+                        WidgetGaugeSection(lowerBound: 100, upperBound: 120, color: .orange)
+                    ],
+                    accessibilityLabel: "Temperature gauge",
+                    accessibilityValue: "72.4°F"
+                ),
                 historyChartInterpolationStyle: .smooth,
                 chartAccentColor: .orange
             )
@@ -4890,9 +4908,11 @@ struct HomesteadTests {
             defaults: defaults,
             tokenStore: tokenStore
         )
-        settings.internalURL = "http://homeassistant.local:8123"
         settings.externalURL = "https://home.example.com"
-        settings.homeNetworkName = "Home Wi-Fi"
+        settings.saveInternalURLSettings(
+            internalURL: "http://homeassistant.local:8123",
+            internalNetworkSSIDs: ["Home Wi-Fi"]
+        )
 
         let restoredSettings = HAConnectionSettings(
             defaults: defaults,
@@ -6058,7 +6078,12 @@ struct HomesteadTests {
 
     @MainActor
     @Test func selectOptionRoutesByHomeAssistantEntityDomain() async throws {
+        let options: [String: JSONValue] = ["options": .array([.string("Home"), .string("Away")])]
         let stateStore = HAStateStore()
+        stateStore.applySnapshot([
+            HAEntityDTO(entityID: "select.house_mode", state: "Home", attributes: options),
+            HAEntityDTO(entityID: "input_select.house_mode", state: "Away", attributes: options)
+        ])
         let webSocketClient = StubHAWebSocketClient()
         let service = HomeAssistantService(
             stateStore: stateStore,
@@ -6076,6 +6101,7 @@ struct HomesteadTests {
         #expect(webSocketClient.callServiceInvocations.map(\.domain) == ["select", "input_select"])
         #expect(webSocketClient.callServiceInvocations.map(\.service) == ["select_option", "select_option"])
         #expect(webSocketClient.callServiceInvocations.map(\.entityID) == ["select.house_mode", "input_select.house_mode"])
+        try #require(webSocketClient.callServiceInvocations.count == 2)
         #expect(webSocketClient.callServiceInvocations[0].serviceData["option"] == .string("Away"))
         #expect(webSocketClient.callServiceInvocations[1].serviceData["option"] == .string("Home"))
     }
@@ -6088,7 +6114,11 @@ struct HomesteadTests {
             attributes: ["has_date": .bool(false), "has_time": .bool(true)]
         )
         let stateStore = HAStateStore()
-        stateStore.applySnapshot([helperTime])
+        stateStore.applySnapshot([
+            HAEntityDTO(entityID: "input_number.target_humidity", state: "40", attributes: [:]),
+            HAEntityDTO(entityID: "input_text.guest_message", state: "Hello", attributes: [:]),
+            helperTime
+        ])
         let webSocketClient = StubHAWebSocketClient()
         let service = HomeAssistantService(
             stateStore: stateStore,
@@ -6106,6 +6136,7 @@ struct HomesteadTests {
 
         #expect(webSocketClient.callServiceInvocations.map(\.domain) == ["input_number", "input_text", "input_datetime"])
         #expect(webSocketClient.callServiceInvocations.map(\.service) == ["set_value", "set_value", "set_datetime"])
+        try #require(webSocketClient.callServiceInvocations.count == 3)
         #expect(webSocketClient.callServiceInvocations[0].serviceData["value"] == .number(45))
         #expect(webSocketClient.callServiceInvocations[1].serviceData["value"] == .string("Welcome"))
         #expect(webSocketClient.callServiceInvocations[2].serviceData["time"] == .string("22:30:00"))
@@ -8016,9 +8047,18 @@ struct HomesteadTests {
         defer { try? FileManager.default.removeItem(at: cacheDirectory) }
 
         let cache = HAStateCache(directoryURL: cacheDirectory)
+        let tokenStore = InMemoryHAOAuthTokenStore(
+            credential: testCredential(accessToken: "token-a")
+        )
+        let settings = HAConnectionSettings(
+            baseURL: "http://homeassistant.local:8123",
+            defaults: try isolatedDefaults(),
+            tokenStore: tokenStore
+        )
         let configuration = HAConnectionConfiguration(
             baseURLString: "http://homeassistant.local:8123",
-            accessToken: "token-a"
+            accessToken: "token-a",
+            profileID: settings.activeProfileID
         )
         let entities = [
             HAEntityDTO(
@@ -8046,17 +8086,10 @@ struct HomesteadTests {
         await cache.save(entities, registryMetadata: registryMetadata, for: configuration)
 
         let store = HAStateStore()
-        let tokenStore = InMemoryHAOAuthTokenStore(
-            credential: testCredential(baseURL: "homeassistant.local:8123", accessToken: "token-a")
-        )
         let service = HomeAssistantService(
             stateStore: store,
             stateCache: cache,
             authManager: HAOAuthManager(tokenStore: tokenStore)
-        )
-        let settings = HAConnectionSettings(
-            baseURL: "homeassistant.local:8123",
-            tokenStore: tokenStore
         )
 
         service.restoreCachedStatesSynchronouslyIfPossible(
@@ -8920,8 +8953,10 @@ struct HomesteadTests {
         #expect(sensorPresentation.primaryAction == nil)
         #expect(sensorPresentation.primaryServiceIntent == nil)
         #expect(sensorPresentation.cardStyle == .value)
-        #expect(batteryPresentation.subtitle == "68%")
-        #expect(lowBatteryPresentation.subtitle == "8% • Critical")
+        #expect(batteryPresentation.headline == "68%")
+        #expect(batteryPresentation.subtitle == "Battery")
+        #expect(lowBatteryPresentation.headline == "8%")
+        #expect(lowBatteryPresentation.subtitle == "Low Battery")
     }
 
     @MainActor
@@ -9307,6 +9342,7 @@ struct HomesteadTests {
                 state: "on",
                 attributes: [
                     "friendly_name": .string("Bedroom Fan"),
+                    "supported_features": .number(1), // FanEntityFeature.SET_SPEED
                     "percentage": .number(45),
                     "percentage_step": .number(5)
                 ]
@@ -9316,6 +9352,7 @@ struct HomesteadTests {
                 state: "off",
                 attributes: [
                     "friendly_name": .string("Office Fan"),
+                    "supported_features": .number(1), // FanEntityFeature.SET_SPEED
                     "percentage": .number(30),
                     "percentage_step": .number(10)
                 ]
@@ -9503,10 +9540,19 @@ struct HomesteadTests {
         #expect(gauge.presentation.status == .warning)
 
         let temperatureBox = try #require(store.entityBox(for: "sensor.living_room_temperature"))
-        #expect(DashboardCardFeatureProvider.features(
+        let temperatureFeatures = DashboardCardFeatureProvider.features(
             for: temperatureBox,
             presentation: DashboardEntityPresentation(entityBox: temperatureBox)
-        ).isEmpty)
+        )
+        #expect(temperatureFeatures.map(\.key) == [.sensorGauge])
+        guard case .gauge(let temperatureGauge) = try #require(temperatureFeatures.first?.content) else {
+            Issue.record("Expected temperature gauge feature")
+            return
+        }
+        #expect(temperatureGauge.presentation.value == 72)
+        #expect(temperatureGauge.presentation.range == 0...120)
+        #expect(temperatureGauge.presentation.unitText == "°F")
+        #expect(temperatureGauge.presentation.status == .nominal)
     }
 
     @Test func entityOptionSelectionPresentationMarksCurrentOptionAndFormatsLabels() {
@@ -9942,9 +9988,9 @@ struct HomesteadTests {
             membershipContext: membershipContext
         ))
         #expect(maintenance.sections.flatMap(\.items).map(\.entityID) == [
-            "binary_sensor.remote_low_battery",
+            "sensor.remote_battery",
             "sensor.remote_diagnostic_battery",
-            "sensor.remote_battery"
+            "binary_sensor.remote_low_battery"
         ])
 
         let media = try #require(DashboardSummaryProvider.makeDetail(
@@ -10421,13 +10467,13 @@ struct HomesteadTests {
         #expect(securityDetail.summary.value == "1 Unlocked")
         #expect(securityDetail.sections.map(\.title) == ["Entryway", "Garage"])
         #expect(securityDetail.sections.first?.items.map(\.entityID) == [
-            "lock.front_door",
             "binary_sensor.back_door",
-            "binary_sensor.leak_sensor",
-            "lock.front_door_lock",
             "camera.driveway",
             "camera.front_door",
-            "camera.front_doorbell_snapshot"
+            "lock.front_door",
+            "lock.front_door_lock",
+            "camera.front_doorbell_snapshot",
+            "binary_sensor.leak_sensor"
         ])
         #expect(securityDetail.sections.first?.items.contains { $0.entityID == "binary_sensor.doorbell_ding" } == false)
         #expect(securityDetail.sections.first?.items.first { $0.entityID == "camera.driveway" }?.visualStyle == .camera)
@@ -11169,9 +11215,34 @@ struct HomesteadTests {
         let data = Data(#"{"entityID":"switch.coffee","displayName":"Coffee","isOn":true,"systemImage":"powerplug.fill","areaName":null,"deviceName":null}"#.utf8)
         let snapshot = try JSONDecoder().decode(WidgetSwitchSnapshot.self, from: data)
 
+        #expect(snapshot.isAvailable)
         #expect(snapshot.icon == nil)
         #expect(snapshot.resolvedIcon.asset == .sfSymbol("powerplug.fill"))
         #expect(snapshot.resolvedIcon.provenance == .homesteadSemanticMapping)
+    }
+
+    @Test func legacyLightWidgetSnapshotDefaultsToAvailable() throws {
+        let data = Data(#"{"entityID":"light.kitchen","displayName":"Kitchen","isOn":true,"brightnessPercentage":55}"#.utf8)
+        let snapshot = try JSONDecoder().decode(WidgetLightSnapshot.self, from: data)
+
+        #expect(snapshot.isAvailable)
+        #expect(snapshot.brightnessPercentage == 55)
+    }
+
+    @Test func widgetSnapshotsPreserveExplicitUnavailableDuringRoundTrip() throws {
+        let light = WidgetLightSnapshot(
+            entityID: "light.kitchen", displayName: "Kitchen", isOn: false, brightnessPercentage: nil,
+            areaName: "Kitchen", deviceName: nil, isAvailable: false
+        )
+        let toggle = WidgetSwitchSnapshot(
+            entityID: "switch.coffee", displayName: "Coffee", isOn: false, systemImage: "powerplug.fill",
+            areaName: nil, deviceName: "Coffee Maker", isAvailable: false
+        )
+        let encoder = JSONEncoder()
+        let decoder = JSONDecoder()
+
+        #expect(try decoder.decode(WidgetLightSnapshot.self, from: encoder.encode(light)) == light)
+        #expect(try decoder.decode(WidgetSwitchSnapshot.self, from: encoder.encode(toggle)) == toggle)
     }
 
     private func testCredential(

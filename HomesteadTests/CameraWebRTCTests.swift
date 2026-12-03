@@ -2,6 +2,8 @@ import Foundation
 import Testing
 @testable import Homestead
 
+// Native peer setup competes for WebRTC threads when these tests run concurrently.
+@Suite(.serialized)
 struct CameraWebRTCTests {
     @Test func hevcAccessUnitsPreserveMixedAnnexBPrefixesAndBecomeLengthPrefixed() throws {
         let data = Data([0, 0, 0, 1, 0x40, 1, 0x12, 0, 0, 1, 0x42, 1, 0x34])
@@ -158,28 +160,45 @@ struct CameraWebRTCTests {
         #expect(signaling.closed == [41, 42])
     }
 
-    @MainActor @Test func replacementWaitsForPendingOfferCleanupAcrossRepeatedStops() async {
+    @MainActor @Test func replacementWaitsForPendingOfferCleanupAcrossRepeatedStops() async throws {
         let signaling = DelayedOfferSignaling()
         let playback = CameraWebRTCPlayback()
         let first = Task { await playback.start(service: signaling, entityID: "camera.test") }
-        let deadline = Date().addingTimeInterval(5)
-        while !signaling.requested, Date() < deadline { await Task.yield() }
-        #expect(signaling.requested)
+        defer {
+            first.cancel()
+            playback.stop()
+            signaling.finish()
+        }
+        let clock = ContinuousClock()
+        let firstOfferDeadline = clock.now.advanced(by: .seconds(5))
+        while !signaling.requested, clock.now < firstOfferDeadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        try #require(signaling.requested)
         playback.stop()
         playback.stop()
-        let firstStarted = await first.value
-        #expect(!firstStarted)
-        let replacement = Task { await playback.start(service: signaling, entityID: "camera.test") }
-        for _ in 0..<20 { await Task.yield() }
+        #expect(await first.value == false)
+
+        let (replacementStarted, didStartReplacement) = AsyncStream<Void>.makeStream()
+        let replacement = Task {
+            didStartReplacement.yield(())
+            didStartReplacement.finish()
+            return await playback.start(service: signaling, entityID: "camera.test")
+        }
+        defer { replacement.cancel() }
+        for await _ in replacementStarted {}
         #expect(signaling.configurationRequests == 1)
+
         signaling.finish()
-        while signaling.configurationRequests < 2, Date() < deadline { await Task.yield() }
+        let replacementDeadline = clock.now.advanced(by: .seconds(5))
+        while signaling.configurationRequests < 2, clock.now < replacementDeadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
         #expect(signaling.closed == [41])
         #expect(signaling.configurationRequests == 2)
+        #expect(signaling.events == [.configuration, .close(41), .configuration])
         replacement.cancel()
-        let replacementStarted = await replacement.value
-        #expect(!replacementStarted)
-        signaling.finish()
+        #expect(await replacement.value == false)
     }
 
     @MainActor @Test func stalledConfigurationHasBoundedStartupAndCannotInstallLateEngine() async {
@@ -228,6 +247,8 @@ struct CameraWebRTCTests {
 }
 
 @MainActor private final class DelayedOfferSignaling: CameraWebRTCSignaling {
+    enum Event: Equatable { case configuration, close(Int) }
+    private(set) var events: [Event] = []
     var requested = false
     var closed: [Int] = []
     var configurationRequests = 0
@@ -236,6 +257,7 @@ struct CameraWebRTCTests {
     private var continuation: CheckedContinuation<Int, Never>?
     func cameraWebRTCConfiguration(entityID: String) async throws -> JSONValue {
         configurationRequests += 1
+        events.append(.configuration)
         return .object(["configuration": .object(["iceServers": .array([])])])
     }
     func subscribeCameraWebRTC(entityID: String, offer: String, handler: @escaping @Sendable (CameraWebRTCSignal) async -> Void) async throws -> Int {
@@ -245,5 +267,8 @@ struct CameraWebRTCTests {
     }
     func finish(subscriptionID: Int = 41) { continuation?.resume(returning: subscriptionID); continuation = nil }
     func sendCameraWebRTCCandidate(entityID: String, sessionID: String, candidate: JSONValue) async throws {}
-    func closeCameraWebRTC(subscriptionID: Int) async { closed.append(subscriptionID) }
+    func closeCameraWebRTC(subscriptionID: Int) async {
+        closed.append(subscriptionID)
+        events.append(.close(subscriptionID))
+    }
 }
