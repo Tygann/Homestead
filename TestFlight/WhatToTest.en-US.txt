@@ -1,1 +1,2 @@
 • Renamed the picker in Settings → Appearance to Theme.
+• Fixed an issue that could prevent existing light and switch widgets from loading saved state after an update.

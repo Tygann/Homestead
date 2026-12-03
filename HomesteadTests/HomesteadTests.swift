@@ -8047,9 +8047,18 @@ struct HomesteadTests {
         defer { try? FileManager.default.removeItem(at: cacheDirectory) }
 
         let cache = HAStateCache(directoryURL: cacheDirectory)
+        let tokenStore = InMemoryHAOAuthTokenStore(
+            credential: testCredential(accessToken: "token-a")
+        )
+        let settings = HAConnectionSettings(
+            baseURL: "http://homeassistant.local:8123",
+            defaults: try isolatedDefaults(),
+            tokenStore: tokenStore
+        )
         let configuration = HAConnectionConfiguration(
             baseURLString: "http://homeassistant.local:8123",
-            accessToken: "token-a"
+            accessToken: "token-a",
+            profileID: settings.activeProfileID
         )
         let entities = [
             HAEntityDTO(
@@ -8077,17 +8086,10 @@ struct HomesteadTests {
         await cache.save(entities, registryMetadata: registryMetadata, for: configuration)
 
         let store = HAStateStore()
-        let tokenStore = InMemoryHAOAuthTokenStore(
-            credential: testCredential(baseURL: "homeassistant.local:8123", accessToken: "token-a")
-        )
         let service = HomeAssistantService(
             stateStore: store,
             stateCache: cache,
             authManager: HAOAuthManager(tokenStore: tokenStore)
-        )
-        let settings = HAConnectionSettings(
-            baseURL: "homeassistant.local:8123",
-            tokenStore: tokenStore
         )
 
         service.restoreCachedStatesSynchronouslyIfPossible(
@@ -8951,8 +8953,10 @@ struct HomesteadTests {
         #expect(sensorPresentation.primaryAction == nil)
         #expect(sensorPresentation.primaryServiceIntent == nil)
         #expect(sensorPresentation.cardStyle == .value)
-        #expect(batteryPresentation.subtitle == "68%")
-        #expect(lowBatteryPresentation.subtitle == "8% • Critical")
+        #expect(batteryPresentation.headline == "68%")
+        #expect(batteryPresentation.subtitle == "Battery")
+        #expect(lowBatteryPresentation.headline == "8%")
+        #expect(lowBatteryPresentation.subtitle == "Low Battery")
     }
 
     @MainActor
@@ -9338,6 +9342,7 @@ struct HomesteadTests {
                 state: "on",
                 attributes: [
                     "friendly_name": .string("Bedroom Fan"),
+                    "supported_features": .number(1), // FanEntityFeature.SET_SPEED
                     "percentage": .number(45),
                     "percentage_step": .number(5)
                 ]
@@ -9347,6 +9352,7 @@ struct HomesteadTests {
                 state: "off",
                 attributes: [
                     "friendly_name": .string("Office Fan"),
+                    "supported_features": .number(1), // FanEntityFeature.SET_SPEED
                     "percentage": .number(30),
                     "percentage_step": .number(10)
                 ]
@@ -9973,9 +9979,9 @@ struct HomesteadTests {
             membershipContext: membershipContext
         ))
         #expect(maintenance.sections.flatMap(\.items).map(\.entityID) == [
-            "binary_sensor.remote_low_battery",
+            "sensor.remote_battery",
             "sensor.remote_diagnostic_battery",
-            "sensor.remote_battery"
+            "binary_sensor.remote_low_battery"
         ])
 
         let media = try #require(DashboardSummaryProvider.makeDetail(
@@ -10452,13 +10458,13 @@ struct HomesteadTests {
         #expect(securityDetail.summary.value == "1 Unlocked")
         #expect(securityDetail.sections.map(\.title) == ["Entryway", "Garage"])
         #expect(securityDetail.sections.first?.items.map(\.entityID) == [
-            "lock.front_door",
             "binary_sensor.back_door",
-            "binary_sensor.leak_sensor",
-            "lock.front_door_lock",
             "camera.driveway",
             "camera.front_door",
-            "camera.front_doorbell_snapshot"
+            "lock.front_door",
+            "lock.front_door_lock",
+            "camera.front_doorbell_snapshot",
+            "binary_sensor.leak_sensor"
         ])
         #expect(securityDetail.sections.first?.items.contains { $0.entityID == "binary_sensor.doorbell_ding" } == false)
         #expect(securityDetail.sections.first?.items.first { $0.entityID == "camera.driveway" }?.visualStyle == .camera)
@@ -11200,9 +11206,34 @@ struct HomesteadTests {
         let data = Data(#"{"entityID":"switch.coffee","displayName":"Coffee","isOn":true,"systemImage":"powerplug.fill","areaName":null,"deviceName":null}"#.utf8)
         let snapshot = try JSONDecoder().decode(WidgetSwitchSnapshot.self, from: data)
 
+        #expect(snapshot.isAvailable)
         #expect(snapshot.icon == nil)
         #expect(snapshot.resolvedIcon.asset == .sfSymbol("powerplug.fill"))
         #expect(snapshot.resolvedIcon.provenance == .homesteadSemanticMapping)
+    }
+
+    @Test func legacyLightWidgetSnapshotDefaultsToAvailable() throws {
+        let data = Data(#"{"entityID":"light.kitchen","displayName":"Kitchen","isOn":true,"brightnessPercentage":55}"#.utf8)
+        let snapshot = try JSONDecoder().decode(WidgetLightSnapshot.self, from: data)
+
+        #expect(snapshot.isAvailable)
+        #expect(snapshot.brightnessPercentage == 55)
+    }
+
+    @Test func widgetSnapshotsPreserveExplicitUnavailableDuringRoundTrip() throws {
+        let light = WidgetLightSnapshot(
+            entityID: "light.kitchen", displayName: "Kitchen", isOn: false, brightnessPercentage: nil,
+            areaName: "Kitchen", deviceName: nil, isAvailable: false
+        )
+        let toggle = WidgetSwitchSnapshot(
+            entityID: "switch.coffee", displayName: "Coffee", isOn: false, systemImage: "powerplug.fill",
+            areaName: nil, deviceName: "Coffee Maker", isAvailable: false
+        )
+        let encoder = JSONEncoder()
+        let decoder = JSONDecoder()
+
+        #expect(try decoder.decode(WidgetLightSnapshot.self, from: encoder.encode(light)) == light)
+        #expect(try decoder.decode(WidgetSwitchSnapshot.self, from: encoder.encode(toggle)) == toggle)
     }
 
     private func testCredential(

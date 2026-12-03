@@ -16,6 +16,22 @@ nonisolated struct WidgetLightSnapshot: Codable, Equatable, Sendable {
     }
 }
 
+extension WidgetLightSnapshot {
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        entityID = try container.decode(String.self, forKey: .entityID)
+        displayName = try container.decode(String.self, forKey: .displayName)
+        isOn = try container.decode(Bool.self, forKey: .isOn)
+        brightnessPercentage = try container.decodeIfPresent(Int.self, forKey: .brightnessPercentage)
+        areaName = try container.decodeIfPresent(String.self, forKey: .areaName)
+        deviceName = try container.decodeIfPresent(String.self, forKey: .deviceName)
+        systemImage = try container.decodeIfPresent(String.self, forKey: .systemImage)
+        icon = try container.decodeIfPresent(ResolvedIcon.self, forKey: .icon)
+        // Older snapshots did not persist availability.
+        isAvailable = try container.decodeIfPresent(Bool.self, forKey: .isAvailable) ?? true
+    }
+}
+
 nonisolated struct WidgetSwitchSnapshot: Codable, Equatable, Sendable {
     let entityID: String
     let displayName: String
@@ -28,6 +44,21 @@ nonisolated struct WidgetSwitchSnapshot: Codable, Equatable, Sendable {
 
     var resolvedIcon: ResolvedIcon {
         icon ?? legacyIcon(fallback: isOn ? "lightswitch.on.fill" : "lightswitch.off.fill")
+    }
+}
+
+extension WidgetSwitchSnapshot {
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        entityID = try container.decode(String.self, forKey: .entityID)
+        displayName = try container.decode(String.self, forKey: .displayName)
+        isOn = try container.decode(Bool.self, forKey: .isOn)
+        systemImage = try container.decodeIfPresent(String.self, forKey: .systemImage)
+        areaName = try container.decodeIfPresent(String.self, forKey: .areaName)
+        deviceName = try container.decodeIfPresent(String.self, forKey: .deviceName)
+        icon = try container.decodeIfPresent(ResolvedIcon.self, forKey: .icon)
+        // Older snapshots did not persist availability.
+        isAvailable = try container.decodeIfPresent(Bool.self, forKey: .isAvailable) ?? true
     }
 }
 
