@@ -9540,10 +9540,19 @@ struct HomesteadTests {
         #expect(gauge.presentation.status == .warning)
 
         let temperatureBox = try #require(store.entityBox(for: "sensor.living_room_temperature"))
-        #expect(DashboardCardFeatureProvider.features(
+        let temperatureFeatures = DashboardCardFeatureProvider.features(
             for: temperatureBox,
             presentation: DashboardEntityPresentation(entityBox: temperatureBox)
-        ).isEmpty)
+        )
+        #expect(temperatureFeatures.map(\.key) == [.sensorGauge])
+        guard case .gauge(let temperatureGauge) = try #require(temperatureFeatures.first?.content) else {
+            Issue.record("Expected temperature gauge feature")
+            return
+        }
+        #expect(temperatureGauge.presentation.value == 72)
+        #expect(temperatureGauge.presentation.range == 0...120)
+        #expect(temperatureGauge.presentation.unitText == "°F")
+        #expect(temperatureGauge.presentation.status == .nominal)
     }
 
     @Test func entityOptionSelectionPresentationMarksCurrentOptionAndFormatsLabels() {
