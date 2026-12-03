@@ -1,25 +1,67 @@
 name: Homestead iOS verification
 on:
   pull_request:
-    paths:
-      - 'Homestead/**'
-      - 'HomesteadNotificationContent/**'
-      - 'HomesteadWidgets/**'
-      - 'Shared/**'
-      - 'Vendor/**'
-      - 'AppIcon.icon/**'
-      - 'Homestead.xcodeproj/**'
-      - 'HomesteadUITests/**'
-      - '.github/workflows/ios.yml'
   workflow_dispatch:
 
 permissions:
   contents: read
 
+concurrency:
+  group: homestead-verification-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 jobs:
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      selectors: ${{ steps.plan.outputs.selectors }}
+      settings: ${{ steps.plan.outputs.settings }}
+      worker: ${{ steps.plan.outputs.worker }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # The first parent is the base of GitHub's checked-out PR merge commit.
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Test verification routing
+        run: python3 -B -m unittest discover -s Scripts -p test_ci_verification_plan.py
+      - name: Select checks
+        id: plan
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          if [[ "$EVENT_NAME" == pull_request ]]; then
+            python3 Scripts/ci_verification_plan.py HEAD^1
+          else
+            python3 Scripts/ci_verification_plan.py
+          fi
+
+  api-worker:
+    needs: changes
+    if: needs.changes.outputs.worker == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: api
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: api/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+
   settings-smoke:
+    needs: changes
+    if: needs.changes.outputs.selectors != ''
     runs-on: xcode-27
-    timeout-minutes: 30
+    timeout-minutes: 45
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.1.app/Contents/Developer
     steps:
@@ -37,27 +79,34 @@ jobs:
           print(matches[0])
           ')
           echo "SIMULATOR_ID=$simulator_id" >> "$GITHUB_ENV"
-      - name: Build Homestead and verify Settings
+      - name: Build Homestead and run selected tests
+        env:
+          TEST_SELECTORS: ${{ needs.changes.outputs.selectors }}
         run: |
+          read -r -a selectors <<< "$TEST_SELECTORS"
+          test_arguments=()
+          for selector in "${selectors[@]}"; do
+            test_arguments+=("-only-testing:$selector")
+          done
           xcodebuild test -project Homestead.xcodeproj -scheme Homestead -configuration Debug \
             -destination "platform=iOS Simulator,id=$SIMULATOR_ID" \
-            -only-testing:HomesteadUITests/HomesteadUITests/testSettingsNotificationsRow \
-            -only-testing:HomesteadUITests/HomesteadUITests/testAppearanceThemePicker \
+            "${test_arguments[@]}" \
             -parallel-testing-enabled NO \
-            -resultBundlePath "$RUNNER_TEMP/HomesteadSettings.xcresult"
+            -resultBundlePath "$RUNNER_TEMP/HomesteadVerification.xcresult"
       - name: Export Settings screenshots
-        if: always()
+        if: always() && needs.changes.outputs.settings == 'true'
         run: |
-          if test -d "$RUNNER_TEMP/HomesteadSettings.xcresult"; then
+          if test -d "$RUNNER_TEMP/HomesteadVerification.xcresult"; then
             xcrun xcresulttool export attachments \
-              --path "$RUNNER_TEMP/HomesteadSettings.xcresult" \
+              --path "$RUNNER_TEMP/HomesteadVerification.xcresult" \
               --output-path "$RUNNER_TEMP/HomesteadSettingsScreenshots"
           fi
       - name: Save Simulator results and screenshots
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: HomesteadSettings
+          name: HomesteadVerification
+          if-no-files-found: ignore
           path: |
-            ${{ runner.temp }}/HomesteadSettings.xcresult
+            ${{ runner.temp }}/HomesteadVerification.xcresult
             ${{ runner.temp }}/HomesteadSettingsScreenshots
