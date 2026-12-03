@@ -43,6 +43,13 @@ The trusted project configuration in `.codex/config.toml` enables the Build iOS 
 - Keep implementation chunks small enough to verify and commit in one pass.
 - Avoid expanding into adjacent roadmap items unless the user asks or the current change requires it.
 - For docs-only or low-risk workflow edits, skip builds and say why.
+
+### Hosted PR verification
+
+`Homestead iOS verification` starts with a Linux routing check on every pull request. App changes select focused suites for connection recovery, dashboard migration and recovery, purchases, or widgets. Unmapped app or shared code runs all four focused groups; new or unmapped unit test files run the unit target. Changes to Settings, notifications, shared app startup, or UI tests run the existing Settings smoke selectors and retain their screenshots. The selected iOS tests share one simulator invocation. Docs-only and Worker-only changes do not reserve a simulator.
+
+Changes under `api/` run lockfile install, type check, and tests on Linux; they never deploy a Worker. A manual dispatch or changes to CI routing run all focused groups, both Settings smoke tests, and Worker verification. Use `python3 -B -m unittest discover -s Scripts -p test_ci_verification_plan.py` to verify the routing rules locally. This is independent of Xcode Cloud and TestFlight.
+
 - Ask before doing broad external research, large refactors, long-running verification, or multi-feature implementation.
 - When context gets large, update `Docs/NEXT_STEPS.md` with the handoff instead of relying on chat history.
 
