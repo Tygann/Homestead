@@ -55,10 +55,20 @@ class VerificationPlanTests(unittest.TestCase):
         self.assertEqual(selected, ["HomesteadTests/HomesteadPlusTests", *SETTINGS])
         self.assertTrue(settings and worker)
 
-    def test_workflow_changes_and_manual_dispatch_run_the_same_full_focused_plan(self):
-        manual_plan = select_checks([], full_plan=True)
-        self.assertEqual(select_checks([".github/workflows/ios.yml"]), manual_plan)
-        selected, settings, worker = manual_plan
+    def test_workflow_changes_exercise_the_full_ios_plan_and_worker(self):
+        for path in (
+            ".github/workflows/ios.yml",
+            "Scripts/ci_verification_plan.py",
+            "Scripts/test_ci_verification_plan.py",
+        ):
+            with self.subTest(path=path):
+                self.assertEqual(select_checks([path]), (["HomesteadTests", *SETTINGS], True, True))
+
+    def test_weekly_run_selects_the_whole_unit_target_and_settings_only(self):
+        self.assertEqual(select_checks([], full_ios=True), (["HomesteadTests", *SETTINGS], True, False))
+
+    def test_manual_dispatch_preserves_the_focused_plan_and_worker(self):
+        selected, settings, worker = select_checks([], full_plan=True)
         self.assertEqual(len(selected), sum(map(len, SUITES.values())) + len(SETTINGS))
         self.assertTrue(settings and worker)
 
