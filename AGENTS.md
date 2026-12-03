@@ -101,6 +101,8 @@ Use the repo-owned `homestead-ios-verify` skill for code, test, documentation, a
 
 ## Git Hygiene
 
+- In Codex Cloud or any workspace without Xcode, use the hosted **Homestead iOS verification** workflow for authorized iOS changes. After reviewing the diff and running available checks, commit on a task branch, push it, and open a PR to run the hosted check. Wait for the relevant checks and review the rendered evidence for UI changes before merging. If the workflow does not exercise the changed screen, obtain focused simulator evidence. See `.agents/skills/homestead-ios-verify/SKILL.md` for the hosted path.
+
 - Preserve user-made asset changes unless explicitly asked to modify them.
 - Do not revert unrelated work.
 - Keep commits focused.

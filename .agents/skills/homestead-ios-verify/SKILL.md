@@ -22,6 +22,8 @@ Follow the smallest verification path that proves the requested outcome. Read `A
 
 ## Verify code work
 
+If Xcode is unavailable, use the hosted path below.
+
 1. Compile early. Prefer XcodeBuildMCP when the Build iOS Apps plugin is available:
    - Inspect session defaults before the first build, run, or test operation.
    - Set `/Users/tyler/Developer/Homestead/Homestead.xcodeproj`, scheme `Homestead`, configuration `Debug`, and an explicit installed simulator when needed.
@@ -35,6 +37,12 @@ Follow the smallest verification path that proves the requested outcome. Read `A
 3. Run the smallest focused test selectors covering the changed behavior. Use an installed iPhone runtime rather than assuming a missing destination. Do not start with the full suite unless the change or user explicitly requires it.
 4. After every `xcodebuild test` or XcodeBuildMCP test operation, run `Scripts/xcode_storage_hygiene.sh` and report whether its guarded `XCTestDevices` cleanup ran. Never automatically delete DerivedData or normal Simulator data.
 5. Finish with `git diff --check`.
+
+## Verify on a hosted simulator
+
+1. Run `git diff --check` and review the scoped changes. If publishing is authorized, commit and push a task branch, then open a PR to trigger `.github/workflows/ios.yml`. The branch commit is for verification. Keep the PR unmerged while required checks are pending.
+2. Inspect the hosted build and test results. For visible changes, review simulator evidence for the actual changed screen. Add focused coverage or obtain a focused simulator capture when the existing smoke test does not reach it.
+3. Follow the repo's publishing workflow after checks pass. For a TestFlight release, verify the exact merge commit, build, tester group, and notes, and update the existing Arc handoff. Report the specific blocker if GitHub publishing or simulator verification is unavailable.
 
 ## Verify visual work
 
@@ -54,7 +62,7 @@ Follow the smallest verification path that proves the requested outcome. Read `A
 1. Inspect all changed files and separate unrelated user work.
 2. For substantial multi-file work, perform a final read-only review for correctness, Home Assistant contract violations, SwiftUI state ownership, missing tests, visual gaps, and accidental scope expansion. Resolve actionable findings before committing.
 3. Update `Docs/NEXT_STEPS.md`, the roadmap/API inventory, or `Docs/DEVELOPMENT_LOG.md` only when their durable status actually changed.
-4. Commit a verified, self-contained result by default. Do not commit exploratory, incomplete, failing, or mixed-scope work.
+4. Commit a verified, self-contained result by default. When hosted verification requires a PR, use the task-branch checkpoint described above. Do not commit exploratory, incomplete, failing, or mixed-scope work.
 5. Report the build, exact test scope, rendered UI evidence, storage hygiene result, commit, and any remaining limitation.
 
 Keep verification proportional. A successful compile alone is not completion evidence for visible work, but documentation-only changes do not need an app build.
