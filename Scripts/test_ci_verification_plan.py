@@ -60,6 +60,8 @@ class VerificationPlanTests(unittest.TestCase):
             ".github/workflows/ios.yml",
             "Scripts/ci_verification_plan.py",
             "Scripts/test_ci_verification_plan.py",
+            "Scripts/verify_xcresult_tests.py",
+            "Scripts/test_verify_xcresult_tests.py",
         ):
             with self.subTest(path=path):
                 self.assertEqual(select_checks([path]), (["HomesteadTests", *SETTINGS], True, True))
