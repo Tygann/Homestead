@@ -28,6 +28,8 @@ jobs:
           persist-credentials: false
       - name: Test verification routing
         run: python3 -B -m unittest discover -s Scripts -p test_ci_verification_plan.py
+      - name: Test result guard
+        run: python3 -B -m unittest discover -s Scripts -p test_verify_xcresult_tests.py
       - name: Select checks
         id: plan
         env:
@@ -98,6 +100,13 @@ jobs:
             "${test_arguments[@]}" \
             -parallel-testing-enabled NO \
             -resultBundlePath "$RUNNER_TEMP/HomesteadVerification.xcresult"
+      - name: Verify selected tests executed
+        env:
+          TEST_SELECTORS: ${{ needs.changes.outputs.selectors }}
+        run: |
+          read -r -a selectors <<< "$TEST_SELECTORS"
+          python3 -B Scripts/verify_xcresult_tests.py \
+            "$RUNNER_TEMP/HomesteadVerification.xcresult" "${selectors[@]}"
       - name: Export Settings screenshots
         if: always() && needs.changes.outputs.settings == 'true'
         run: |

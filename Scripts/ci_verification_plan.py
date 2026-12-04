@@ -35,6 +35,8 @@ def select_checks(paths, *, full_plan=False, full_ios=False):
             ".github/workflows/ios.yml",
             "Scripts/ci_verification_plan.py",
             "Scripts/test_ci_verification_plan.py",
+            "Scripts/verify_xcresult_tests.py",
+            "Scripts/test_verify_xcresult_tests.py",
         }:
             # Exercise the full simulator selection on PRs changing CI itself.
             all_unit_tests = True
