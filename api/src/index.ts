@@ -449,20 +449,45 @@ async function readPushTokenRecord(env: Env, pushRelayToken: string): Promise<Pu
 async function readJSONObject(
   request: Request
 ): Promise<{ ok: true; value: JSONObject } | { ok: false; response: Response }> {
+  const tooLarge = () => ({
+    ok: false as const,
+    response: errorResponse(413, "payload_too_large", "Request body is too large.")
+  });
   const contentLength = request.headers.get("content-length");
   if (contentLength && Number(contentLength) > MAX_JSON_BYTES) {
-    return { ok: false, response: errorResponse(413, "payload_too_large", "Request body is too large.") };
+    return tooLarge();
+  }
+
+  const reader = request.body?.getReader();
+  if (!reader) {
+    return { ok: false, response: errorResponse(400, "invalid_json", "Expected a valid JSON request body.") };
   }
 
   try {
-    const body = await request.json();
-    if (!isJSONObject(body)) {
+    const bytes = new Uint8Array(MAX_JSON_BYTES);
+    let length = 0;
+    for (;;) {
+      const chunk = await reader.read();
+      if (chunk.done) break;
+      if (chunk.value.byteLength > MAX_JSON_BYTES - length) {
+        // Stop consuming immediately; an unsuccessful cancellation must not change the response.
+        void reader.cancel().catch(() => {});
+        return tooLarge();
+      }
+      bytes.set(chunk.value, length);
+      length += chunk.value.byteLength;
+    }
+    const body: unknown = JSON.parse(new TextDecoder().decode(bytes.subarray(0, length)));
+    // JSON.parse already constrains all nested values to JSON types.
+    if (!isRecord(body)) {
       return { ok: false, response: errorResponse(400, "invalid_json", "Expected a JSON object.") };
     }
 
-    return { ok: true, value: body };
+    return { ok: true, value: body as JSONObject };
   } catch {
     return { ok: false, response: errorResponse(400, "invalid_json", "Expected a valid JSON request body.") };
+  } finally {
+    reader.releaseLock();
   }
 }
 

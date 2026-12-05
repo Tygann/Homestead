@@ -113,6 +113,33 @@ test("push registration stores only delivery identifiers with a 90-day expiratio
   assert.equal(storedExpiration, 90 * 24 * 60 * 60);
 });
 
+test("JSON input accepts the exact byte limit and rejects larger requests", async () => {
+  const base = JSON.stringify({ note: "café" });
+  const limit = 64 * 1024;
+  const body = base.padEnd(base.length + limit - new TextEncoder().encode(base).length);
+  const path = "/mobile-app/register-push-token";
+
+  // A schema error confirms the valid JSON was decoded at the size boundary.
+  const boundary = await worker.fetch(request(API_HOST, path, { method: "POST", body }), env);
+  assert.equal(boundary.status, 400);
+  assert.equal((await json(boundary)).error, "invalid_push_relay_token");
+
+  const tooLarge = await worker.fetch(request(API_HOST, path, { method: "POST", body: body + " " }), env);
+  assert.equal(tooLarge.status, 413);
+  assert.equal((await json(tooLarge)).error, "payload_too_large");
+});
+
+test("empty and non-object JSON retain the 400 error contract", async () => {
+  for (const body of [undefined, "[]", "null", "42"]) {
+    const response = await worker.fetch(
+      request(API_HOST, "/mobile-app/register-push-token", { method: "POST", body }),
+      env
+    );
+    assert.equal(response.status, 400);
+    assert.equal((await json(response)).error, "invalid_json");
+  }
+});
+
 test("connect host does not expose admin or push API routes", async () => {
   const init: RequestInit = {
     method: "POST",

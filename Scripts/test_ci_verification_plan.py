@@ -40,6 +40,43 @@ class VerificationPlanTests(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertEqual(select_checks([path]), (list(SETTINGS), True, False))
 
+    def test_camera_routing_preserves_related_checks(self):
+        for path, groups in (
+            ("Homestead/Features/EntityDetails/CameraPlaybackRace.swift", ("camera",)),
+            ("Homestead/Features/Dashboard/Cards/CameraCardPreview.swift", ("camera", "dashboard", "widgets")),
+            ("Homestead/Core/HomeAssistant/HAMobileAppCameraStream.swift", ("camera", "connection")),
+        ):
+            with self.subTest(path=path):
+                selected, settings, worker = select_checks([path])
+                self.assertFalse(settings or worker)
+                self.assertEqual(set(selected), {
+                    f"HomesteadTests/{suite}" for group in groups for suite in SUITES[group]
+                })
+
+    def test_notification_sources_select_registration_and_settings_smoke(self):
+        for path in (
+            "Homestead/Core/Notifications/HomesteadPushRegistration.swift",
+            "Shared/Notifications/NotificationPayload.swift",
+            "HomesteadNotificationContent/NotificationViewController.swift",
+            "Homestead/Features/Settings/NativeNotificationSettingsView.swift",
+        ):
+            with self.subTest(path=path):
+                self.assertEqual(select_checks([path]), (
+                    ["HomesteadTests/NativeNotificationRegistrationTests", *SETTINGS], True, False
+                ))
+
+    def test_home_assistant_push_contract_keeps_connection_checks(self):
+        selected, settings, worker = select_checks([
+            "Homestead/Core/HomeAssistant/HAMobileAppPushNotification.swift"
+        ])
+        self.assertEqual(selected, [
+            *(f"HomesteadTests/{suite}" for suite in SUITES["connection"]),
+            "HomesteadTests/NativeNotificationRegistrationTests",
+            *SETTINGS,
+        ])
+        self.assertTrue(settings)
+        self.assertFalse(worker)
+
     def test_known_and_unknown_unit_test_only_changes(self):
         selected, settings, worker = select_checks(["HomesteadTests/WidgetSnapshotPersistenceTests.swift"])
         self.assertEqual(selected, [f"HomesteadTests/{suite}" for suite in SUITES["widgets"]])
