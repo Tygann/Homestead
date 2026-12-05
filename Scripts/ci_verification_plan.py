@@ -9,6 +9,14 @@ SUITES = {
         "MultiServerConnectionTests", "ConnectionPresentationTests",
     ),
     "dashboard": ("DashboardConfigurationXCTests", "DashboardChartRecoveryTests"),
+    "camera": (
+        "CameraAudioPlaybackTests", "CameraConnectionRecoveryTests",
+        "CameraHLSPreparationTests", "CameraICEDiagnosticsTests",
+        "CameraPlaybackRaceTests", "CameraPlaybackTests",
+        "CameraWebRTCCandidateQueueTests", "CameraWebRTCConfigurationTests",
+        "CameraWebRTCTests",
+    ),
+    "notifications": ("NativeNotificationRegistrationTests",),
     "purchases": ("HomesteadPlusTests",),
     "widgets": (
         "WidgetInfrastructureContractTests", "WidgetSnapshotPersistenceTests",
@@ -54,6 +62,28 @@ def select_checks(paths, *, full_plan=False, full_ios=False):
             else:
                 # The test may be new or a helper shared by multiple suites.
                 all_unit_tests = True
+        elif path.startswith((
+            "Homestead/Features/EntityDetails/Camera",
+            "Homestead/Core/Utilities/Camera",
+            "Homestead/Core/Models/Camera",
+        )):
+            groups.add("camera")
+        elif path.startswith("Homestead/Features/Dashboard/Cards/Camera"):
+            groups.update(("camera", "dashboard", "widgets"))
+        elif path.startswith((
+            "Homestead/Core/Notifications/", "Shared/Notifications/",
+            "HomesteadNotificationContent/", "Homestead/Core/HomeAssistant/HAMobileAppPushNotification",
+            "Homestead/Features/Settings/NativeNotificationSettingsView.swift",
+        )):
+            groups.add("notifications")
+            if path.startswith("Homestead/Core/HomeAssistant/"):
+                groups.add("connection")
+            settings = True
+        elif path.startswith((
+            "Homestead/Core/HomeAssistant/HACamera",
+            "Homestead/Core/HomeAssistant/HAMobileAppCamera",
+        )):
+            groups.update(("camera", "connection"))
         elif path.startswith(("Homestead/Core/HomeAssistant/", "Homestead/Core/Networking/")) or path.startswith(
             ("Homestead/Core/State/HA", "Homestead/Features/Connection/")
         ):
@@ -74,8 +104,7 @@ def select_checks(paths, *, full_plan=False, full_ios=False):
             groups.add("widgets")
         elif path.startswith((
             "Homestead/Features/Settings/", "Homestead/Core/State/HomesteadAppearance",
-            "Homestead/Core/State/HomesteadTab", "Homestead/Core/Notifications/",
-            "Homestead/Core/Permissions/", "HomesteadNotificationContent/", "AppIcon.icon/",
+            "Homestead/Core/State/HomesteadTab", "Homestead/Core/Permissions/", "AppIcon.icon/",
         )):
             settings = True
             if path == "Homestead/Features/Settings/HomesteadPlusView.swift":
@@ -116,6 +145,7 @@ def main():
         full_ios=args.full_ios,
     )
     with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+        print(f"ios={str(bool(selectors)).lower()}", file=output)
         print(f"selectors={' '.join(selectors)}", file=output)
         print(f"settings={str(settings).lower()}", file=output)
         print(f"worker={str(worker).lower()}", file=output)

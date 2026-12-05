@@ -87,13 +87,19 @@ struct CameraWebRTCTests {
         #expect(message.event == nil)
     }
 
-    @MainActor @Test func pooledICEOfferStillUsesOnlyReceiveOnlyMedia() async {
+    @MainActor @Test func pooledICEOfferStillUsesOnlyReceiveOnlyMedia() async throws {
         let signaling = DelayedOfferSignaling()
-        let playback = CameraWebRTCPlayback()
+        let playback = CameraWebRTCPlayback(startupTimeout: .seconds(30))
         let start = Task { await playback.start(service: signaling, entityID: "camera.test") }
-        let deadline = Date().addingTimeInterval(5)
-        while signaling.offers.isEmpty, Date() < deadline { await Task.yield() }
-        let lines = signaling.offers.first?.split(whereSeparator: \.isNewline) ?? []
+        defer {
+            playback.stop()
+            start.cancel()
+            signaling.finish()
+        }
+        let offerWasSubmitted = try await waitForSignal { !signaling.offers.isEmpty }
+        try #require(offerWasSubmitted, "The native peer did not submit an offer")
+        let offer = try #require(signaling.offers.first)
+        let lines = offer.split(whereSeparator: \.isNewline)
         #expect(lines.filter { $0 == "a=recvonly" }.count == 2)
         #expect(!lines.contains("a=sendrecv") && !lines.contains("a=sendonly"))
         #expect(lines.contains { $0.hasPrefix("a=ice-ufrag:") })
@@ -101,80 +107,97 @@ struct CameraWebRTCTests {
         playback.stop()
         #expect(await start.value == false)
         signaling.finish()
-        while signaling.closed.isEmpty, Date() < deadline { await Task.yield() }
+        let didClose = try await waitForSignal { !signaling.closed.isEmpty }
+        try #require(didClose, "The late subscription was not closed")
         #expect(signaling.closed == [41])
     }
 
-    @MainActor @Test func canceledOfferUnsubscribesLateAcknowledgement() async {
+    @MainActor @Test func canceledOfferUnsubscribesLateAcknowledgement() async throws {
         let signaling = DelayedOfferSignaling()
-        let playback = CameraWebRTCPlayback()
+        let playback = CameraWebRTCPlayback(startupTimeout: .seconds(30))
         let start = Task { await playback.start(service: signaling, entityID: "camera.test") }
-        let deadline = Date().addingTimeInterval(5)
-        while !signaling.requested, Date() < deadline { await Task.yield() }
-        #expect(signaling.requested)
+        defer {
+            playback.stop()
+            start.cancel()
+            signaling.finish()
+        }
+        let offerWasSubmitted = try await waitForSignal { signaling.requested }
+        try #require(offerWasSubmitted, "The native peer did not submit an offer")
         start.cancel()
         let started = await start.value
         #expect(!started)
         signaling.finish()
-        while signaling.closed.isEmpty, Date() < deadline { await Task.yield() }
+        let didClose = try await waitForSignal { !signaling.closed.isEmpty }
+        try #require(didClose, "The late subscription was not closed")
         #expect(signaling.closed == [41])
         #expect(playback.videoView == nil)
     }
 
-    @MainActor @Test func connectionLossDuringOfferClosesItsLateAcknowledgement() async {
+    @MainActor @Test func connectionLossDuringOfferClosesItsLateAcknowledgement() async throws {
         let signaling = DelayedOfferSignaling()
-        let playback = CameraWebRTCPlayback()
+        let playback = CameraWebRTCPlayback(startupTimeout: .seconds(30))
         let start = Task { await playback.start(service: signaling, entityID: "camera.test") }
-        let deadline = Date().addingTimeInterval(5)
-        while signaling.handlers.isEmpty, Date() < deadline { await Task.yield() }
-        guard let handler = signaling.handlers.first else { Issue.record("Offer was not submitted"); start.cancel(); return }
+        defer {
+            playback.stop()
+            start.cancel()
+            signaling.finish()
+        }
+        let offerWasSubmitted = try await waitForSignal { !signaling.handlers.isEmpty }
+        try #require(offerWasSubmitted, "The native peer did not submit an offer")
+        let handler = try #require(signaling.handlers.first)
         await handler(.connectionClosed)
         let started = await start.value
         #expect(!started)
         #expect(playback.videoView == nil)
         signaling.finish()
-        while signaling.closed.isEmpty, Date() < deadline { await Task.yield() }
+        let didClose = try await waitForSignal { !signaling.closed.isEmpty }
+        try #require(didClose, "The late subscription was not closed")
         #expect(signaling.closed == [41])
     }
 
-    @MainActor @Test func oldCameraSignalCannotStopAReplacementCamera() async {
+    @MainActor @Test func oldCameraSignalCannotStopAReplacementCamera() async throws {
         let signaling = DelayedOfferSignaling()
-        let playback = CameraWebRTCPlayback()
+        let playback = CameraWebRTCPlayback(startupTimeout: .seconds(30))
         let first = Task { await playback.start(service: signaling, entityID: "camera.first") }
-        let deadline = Date().addingTimeInterval(5)
-        while signaling.handlers.isEmpty, Date() < deadline { await Task.yield() }
-        guard let oldHandler = signaling.handlers.first else { Issue.record("Offer was not submitted"); first.cancel(); return }
+        defer {
+            playback.stop()
+            first.cancel()
+            signaling.finish()
+        }
+        let firstOfferWasSubmitted = try await waitForSignal { !signaling.handlers.isEmpty }
+        try #require(firstOfferWasSubmitted, "The first peer did not submit an offer")
+        let oldHandler = try #require(signaling.handlers.first)
         playback.stop()
         #expect(await first.value == false)
+
         let replacement = Task { await playback.start(service: signaling, entityID: "camera.second") }
+        defer { replacement.cancel() }
         signaling.finish()
-        while signaling.handlers.count < 2, Date() < deadline { await Task.yield() }
-        guard signaling.handlers.count == 2 else { Issue.record("Replacement offer was not submitted"); replacement.cancel(); return }
+        let replacementOfferWasSubmitted = try await waitForSignal { signaling.handlers.count >= 2 }
+        try #require(replacementOfferWasSubmitted, "The replacement peer did not submit an offer")
+        try #require(signaling.handlers.count == 2)
         await oldHandler(.connectionClosed)
         #expect(playback.videoView != nil)
         #expect(signaling.closed == [41])
         await signaling.handlers[1](.connectionClosed)
         #expect(await replacement.value == false)
         signaling.finish(subscriptionID: 42)
-        while signaling.closed.count < 2, Date() < deadline { await Task.yield() }
+        let didCloseBoth = try await waitForSignal { signaling.closed.count >= 2 }
+        try #require(didCloseBoth, "The replacement subscription was not closed")
         #expect(signaling.closed == [41, 42])
     }
 
     @MainActor @Test func replacementWaitsForPendingOfferCleanupAcrossRepeatedStops() async throws {
         let signaling = DelayedOfferSignaling()
-        let playback = CameraWebRTCPlayback()
+        let playback = CameraWebRTCPlayback(startupTimeout: .seconds(30))
         let first = Task { await playback.start(service: signaling, entityID: "camera.test") }
         defer {
             first.cancel()
             playback.stop()
             signaling.finish()
         }
-        let clock = ContinuousClock()
-        let firstOfferDeadline = clock.now.advanced(by: .seconds(5))
-        while !signaling.requested, clock.now < firstOfferDeadline {
-            try await Task.sleep(for: .milliseconds(10))
-        }
-        try #require(signaling.requested)
+        let offerWasSubmitted = try await waitForSignal { signaling.requested }
+        try #require(offerWasSubmitted, "The first peer did not submit an offer")
         playback.stop()
         playback.stop()
         #expect(await first.value == false)
@@ -190,15 +213,25 @@ struct CameraWebRTCTests {
         #expect(signaling.configurationRequests == 1)
 
         signaling.finish()
-        let replacementDeadline = clock.now.advanced(by: .seconds(5))
-        while signaling.configurationRequests < 2, clock.now < replacementDeadline {
-            try await Task.sleep(for: .milliseconds(10))
-        }
+        let replacementRequestedConfiguration = try await waitForSignal { signaling.configurationRequests >= 2 }
+        try #require(replacementRequestedConfiguration, "The replacement did not request configuration")
         #expect(signaling.closed == [41])
         #expect(signaling.configurationRequests == 2)
         #expect(signaling.events == [.configuration, .close(41), .configuration])
         replacement.cancel()
         #expect(await replacement.value == false)
+    }
+
+    // Native certificate/peer work may take several seconds on a loaded simulator.
+    // Sleep rather than rescheduling continuously on the same actor, and bound each phase separately.
+    @MainActor
+    private func waitForSignal(_ condition: () -> Bool) async throws -> Bool {
+        let clock = ContinuousClock()
+        let deadline = clock.now.advanced(by: .seconds(20))
+        while !condition(), clock.now < deadline {
+            try await clock.sleep(until: min(deadline, clock.now.advanced(by: .milliseconds(10))))
+        }
+        return condition()
     }
 
     @MainActor @Test func stalledConfigurationHasBoundedStartupAndCannotInstallLateEngine() async {

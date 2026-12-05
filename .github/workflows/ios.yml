@@ -17,11 +17,12 @@ jobs:
   changes:
     runs-on: ubuntu-latest
     outputs:
+      ios: ${{ steps.plan.outputs.ios }}
       selectors: ${{ steps.plan.outputs.selectors }}
       settings: ${{ steps.plan.outputs.settings }}
       worker: ${{ steps.plan.outputs.worker }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           # The first parent is the base of GitHub's checked-out PR merge commit.
           fetch-depth: 2
@@ -52,10 +53,10 @@ jobs:
       run:
         working-directory: api
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '24'
           cache: npm
@@ -66,13 +67,13 @@ jobs:
 
   settings-smoke:
     needs: changes
-    if: needs.changes.outputs.selectors != ''
+    if: needs.changes.outputs.ios == 'true'
     runs-on: xcode-27
     timeout-minutes: 45
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.1.app/Contents/Developer
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
       - name: Select iPhone 17 Simulator
@@ -108,19 +109,59 @@ jobs:
           python3 -B Scripts/verify_xcresult_tests.py \
             "$RUNNER_TEMP/HomesteadVerification.xcresult" "${selectors[@]}"
       - name: Export Settings screenshots
-        if: always() && needs.changes.outputs.settings == 'true'
+        if: (failure() || (github.event_name == 'workflow_dispatch' && !cancelled())) && needs.changes.outputs.settings == 'true'
         run: |
           if test -d "$RUNNER_TEMP/HomesteadVerification.xcresult"; then
             xcrun xcresulttool export attachments \
               --path "$RUNNER_TEMP/HomesteadVerification.xcresult" \
               --output-path "$RUNNER_TEMP/HomesteadSettingsScreenshots"
           fi
-      - name: Save Simulator results and screenshots
-        if: always()
-        uses: actions/upload-artifact@v4
+      - name: Save Simulator diagnostics on failure or manual runs
+        if: failure() || (github.event_name == 'workflow_dispatch' && !cancelled())
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: HomesteadVerification
           if-no-files-found: ignore
+          retention-days: 7
           path: |
             ${{ runner.temp }}/HomesteadVerification.xcresult
             ${{ runner.temp }}/HomesteadSettingsScreenshots
+
+  required-verification:
+    name: Homestead required verification
+    needs: [changes, api-worker, settings-smoke]
+    if: always() && github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Require routing and all selected checks
+        env:
+          ROUTING_RESULT: ${{ needs.changes.result }}
+          EXPECT_WORKER: ${{ needs.changes.outputs.worker }}
+          WORKER_RESULT: ${{ needs.api-worker.result }}
+          EXPECT_IOS: ${{ needs.changes.outputs.ios }}
+          IOS_RESULT: ${{ needs.settings-smoke.result }}
+        run: |
+          set -euo pipefail
+
+          expect_result() {
+            local job=$1 expected=$2 actual=$3
+            if [[ "$actual" != "$expected" ]]; then
+              printf '%s: expected %s, got %s\n' "$job" "$expected" "$actual" >&2
+              exit 1
+            fi
+            printf -- '- %s: %s\n' "$job" "$actual" >> "$GITHUB_STEP_SUMMARY"
+          }
+
+          expect_result Routing success "$ROUTING_RESULT"
+          case "$EXPECT_WORKER" in
+            true) expect_result Worker success "$WORKER_RESULT" ;;
+            false) expect_result Worker skipped "$WORKER_RESULT" ;;
+            *) echo 'Routing did not produce a valid Worker decision.' >&2; exit 1 ;;
+          esac
+          case "$EXPECT_IOS" in
+            true) expect_result Simulator success "$IOS_RESULT" ;;
+            false) expect_result Simulator skipped "$IOS_RESULT" ;;
+            *) echo 'Routing did not produce a valid Simulator decision.' >&2; exit 1 ;;
+          esac
