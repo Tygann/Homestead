@@ -26,7 +26,7 @@ struct DashboardView: View {
     private func dashboardBody(rail: DashboardRailLayout) -> some View {
         let enabledDashboards = dashboardConfiguration.enabledDashboards
 
-        dashboardContent(enabledDashboards, rail: rail)
+        return dashboardContent(enabledDashboards, rail: rail)
         .overlay {
             if rail.edge != nil {
                 // Read the containing safe area before the pager opts into full-width drawing.
