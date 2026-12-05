@@ -11,11 +11,36 @@ struct DashboardView: View {
     @State private var dashboardsScrolledFromTop: Set<UUID> = []
     @State private var transientPagerID: UUID?
     @State private var pagerScrollPhase: ScrollPhase = .idle
+    @State private var horizontalSafeArea = EdgeInsets()
 
     var body: some View {
+        if #available(iOS 27.1, *) {
+            DashboardToolbarEdgeReader { edge in
+                dashboardBody(rail: DashboardRailLayout(edge: edge, safeArea: horizontalSafeArea))
+            }
+        } else {
+            dashboardBody(rail: DashboardRailLayout(edge: nil, safeArea: EdgeInsets()))
+        }
+    }
+
+    private func dashboardBody(rail: DashboardRailLayout) -> some View {
         let enabledDashboards = dashboardConfiguration.enabledDashboards
 
-        dashboardContent(enabledDashboards)
+        dashboardContent(enabledDashboards, rail: rail)
+        .overlay {
+            if rail.edge != nil {
+                // Read the containing safe area before the pager opts into full-width drawing.
+                Color.clear
+                    .onGeometryChange(for: EdgeInsets.self) { proxy in
+                        let insets = proxy.safeAreaInsets
+                        return EdgeInsets(top: 0, leading: insets.leading, bottom: 0, trailing: insets.trailing)
+                    } action: { insets in
+                        horizontalSafeArea = insets
+                    }
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+        }
         .safeAreaBar(edge: .bottom, spacing: 0) {
             if enabledDashboards.count > 1 {
                 DashboardPageIndicator(
@@ -78,15 +103,19 @@ struct DashboardView: View {
     }
 
     @ViewBuilder
-    private func dashboardContent(_ enabledDashboards: [SavedDashboardConfiguration]) -> some View {
+    private func dashboardContent(
+        _ enabledDashboards: [SavedDashboardConfiguration],
+        rail: DashboardRailLayout
+    ) -> some View {
         if enabledDashboards.count == 1, let dashboard = enabledDashboards.first {
-            dashboardPage(dashboard)
+            dashboardPage(dashboard, rail: rail)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .ignoresSafeArea(.container, edges: rail.edges)
         } else {
             ScrollView(.horizontal) {
                 LazyHStack(spacing: 0) {
                     ForEach(enabledDashboards) { dashboard in
-                        dashboardPage(dashboard)
+                        dashboardPage(dashboard, rail: rail)
                             .safeAreaPadding(.horizontal, 0)
                             .containerRelativeFrame(.horizontal)
                     }
@@ -104,13 +133,17 @@ struct DashboardView: View {
             .scrollIndicators(.hidden)
             // The horizontal pager otherwise presents a top effect even when its selected vertical page is at rest.
             .scrollEdgeEffectHidden(!selectedDashboardIsScrolledFromTop, for: .top)
-            .ignoresSafeArea(.container, edges: .horizontal)
+            .ignoresSafeArea(.container, edges: rail.edge == nil ? .horizontal : rail.edges)
         }
     }
 
-    private func dashboardPage(_ dashboard: SavedDashboardConfiguration) -> some View {
+    private func dashboardPage(
+        _ dashboard: SavedDashboardConfiguration,
+        rail: DashboardRailLayout
+    ) -> some View {
         DashboardPageView(
             dashboardID: dashboard.id,
+            rail: rail,
             toolbarAddRequest: toolbarAddRequest,
             isEditingDashboard: Binding(
                 get: { editingDashboardID == dashboard.id },
@@ -357,6 +390,37 @@ private struct NativeDashboardPageControl: UIViewRepresentable {
     }
 }
 
+@available(iOS 27.1, *)
+private struct DashboardToolbarEdgeReader<Content: View>: View {
+    @Environment(\.toolbarVerticalEdge) private var edge
+    @ViewBuilder let content: (HorizontalEdge?) -> Content
+
+    var body: some View { content(edge) }
+}
+
+private struct DashboardRailLayout {
+    let edge: HorizontalEdge?
+    let inset: CGFloat
+
+    init(edge: HorizontalEdge?, safeArea: EdgeInsets) {
+        self.edge = edge
+        switch edge {
+        case .leading: inset = safeArea.leading
+        case .trailing: inset = safeArea.trailing
+        case nil: inset = 0
+        }
+    }
+
+    var edges: Edge.Set {
+        guard inset > 0 else { return [] }
+        switch edge {
+        case .leading: return .leading
+        case .trailing: return .trailing
+        case nil: return []
+        }
+    }
+}
+
 private struct DashboardPageView: View {
     @Environment(HAStateStore.self) private var stateStore
     @Environment(HAConnectionSettings.self) private var connectionSettings
@@ -364,6 +428,7 @@ private struct DashboardPageView: View {
     @Environment(DashboardConfiguration.self) private var dashboardConfiguration
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let dashboardID: UUID
+    let rail: DashboardRailLayout
     let toolbarAddRequest: DashboardToolbarAddRequest?
     @Binding var isEditingDashboard: Bool
     let topScrollStateChanged: (Bool) -> Void
@@ -425,6 +490,7 @@ private struct DashboardPageView: View {
                     }
                 }
                 .padding(.horizontal, AppSpacing.large)
+                .padding(rail.edges, rail.inset)
                 .padding(.vertical, AppSpacing.xLarge)
             }
             .refreshable {
@@ -790,6 +856,7 @@ private struct DashboardPageView: View {
     private func dashboardChipSummaryRow(items: [DashboardChipItem]) -> some View {
         let renderedChipItems = orderedChipItems(items)
         let summaryWorkspace = stateStore.dashboardSummaryWorkspace()
+        let railPeek = isEditingDashboard ? 0 : rail.inset
 
         return ScrollView(.horizontal) {
             HStack(alignment: .center, spacing: AppSpacing.small) {
@@ -798,6 +865,8 @@ private struct DashboardPageView: View {
                 }
             }
             .padding(.horizontal, AppSpacing.large)
+            // The viewport can extend behind the rail, but the scroll endpoints stay clear of it.
+            .padding(rail.edges, railPeek)
             .coordinateSpace(name: DashboardChipCoordinateSpace.name)
             .overlay(alignment: .topLeading) {
                 if let draggedChipItem = draggedChipItem(from: items) {
@@ -812,6 +881,7 @@ private struct DashboardPageView: View {
         }
         .scrollIndicators(.hidden)
         .padding(.horizontal, -AppSpacing.large)
+        .padding(rail.edges, -railPeek)
         .accessibilityElement(children: .contain)
     }
 
