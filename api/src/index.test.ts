@@ -113,6 +113,79 @@ test("push registration stores only delivery identifiers with a 90-day expiratio
   assert.equal(storedExpiration, 90 * 24 * 60 * 60);
 });
 
+test("the registration rate limit returns 429 with a retry window and does not write KV", async () => {
+  let writes = 0;
+  const observedKeys: string[] = [];
+  const registrationEnv = {
+    ...env,
+    HOMESTEAD_PUSH_TOKENS: { async put() { writes += 1; } } as unknown as KVNamespace,
+    PUSH_REGISTRATION_RATE_LIMITER: {
+      async limit({ key }: { key: string }) {
+        observedKeys.push(key);
+        return { success: observedKeys.length === 1 };
+      }
+    }
+  };
+  const requestRegistration = () => {
+    const incoming = request(API_HOST, "/mobile-app/register-push-token", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "cf-connecting-ip": "2001:0db8::2",
+        "x-forwarded-for": "192.0.2.2"
+      },
+      body: JSON.stringify({
+        pushRelayToken: "relay-token-1234567890",
+        apnsToken: "apns-token-1234567890",
+        environment: "production"
+      })
+    });
+    return Object.assign(incoming, { cf: { colo: "DFW" } });
+  };
+
+  const allowed = await worker.fetch(requestRegistration(), registrationEnv);
+  assert.equal(allowed.status, 201);
+  const blocked = await worker.fetch(requestRegistration(), registrationEnv);
+  assert.equal(blocked.status, 429);
+  assert.equal(blocked.headers.get("retry-after"), "60");
+  assert.equal((await json(blocked)).error, "rate_limited");
+  assert.deepEqual(observedKeys, ["2001:db8::2", "2001:db8::2"]);
+  assert.equal(writes, 1);
+});
+
+test("registration still works without a binding or trusted ingress metadata", async () => {
+  let writes = 0;
+  let limitCalls = 0;
+  const registrationEnv = {
+    ...env,
+    HOMESTEAD_PUSH_TOKENS: { async put() { writes += 1; } } as unknown as KVNamespace,
+    PUSH_REGISTRATION_RATE_LIMITER: {
+      async limit() { limitCalls += 1; return { success: false }; }
+    }
+  };
+  const incoming = (ip: string) => request(API_HOST, "/mobile-app/register-push-token", {
+    method: "POST",
+    headers: { "content-type": "application/json", "cf-connecting-ip": ip },
+    body: JSON.stringify({
+      pushRelayToken: "relay-token-1234567890",
+      apnsToken: "apns-token-1234567890",
+      environment: "sandbox"
+    })
+  });
+  const local = await worker.fetch(incoming("192.0.2.1"), registrationEnv);
+  assert.equal(local.status, 201);
+  const direct = Object.assign(incoming("192.0.2.1"), { cf: { colo: "DFW" } });
+  const notConfigured = await worker.fetch(direct, { ...registrationEnv, PUSH_REGISTRATION_RATE_LIMITER: undefined });
+  assert.equal(notConfigured.status, 201);
+  const proxy = Object.assign(incoming("2a06:98c0:3600::103"), { cf: { colo: "DFW" } });
+  const noVisitorIP = await worker.fetch(proxy, registrationEnv);
+  assert.equal(noVisitorIP.status, 201);
+  const health = await worker.fetch(request(API_HOST, "/health"), registrationEnv);
+  assert.equal(health.status, 200);
+  assert.equal(limitCalls, 0);
+  assert.equal(writes, 3);
+});
+
 test("JSON input accepts the exact byte limit and rejects larger requests", async () => {
   const base = JSON.stringify({ note: "café" });
   const limit = 64 * 1024;

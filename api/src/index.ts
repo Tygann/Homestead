@@ -4,6 +4,7 @@ type PushEnvironment = "sandbox" | "production";
 
 export interface Env {
   HOMESTEAD_PUSH_TOKENS: KVNamespace;
+  PUSH_REGISTRATION_RATE_LIMITER?: RateLimit;
   APNS_KEY_ID: string;
   APNS_TEAM_ID: string;
   APNS_BUNDLE_ID: string;
@@ -30,6 +31,8 @@ type JSONObject = { [key: string]: JSONValue };
 const SERVICE_NAME = "homestead-api";
 const CONNECT_HOST = "connect.homesteadcontrol.com";
 const MAX_JSON_BYTES = 64 * 1024;
+const PUSH_REGISTRATION_RETRY_SECONDS = 60;
+const CLOUDFLARE_WORKER_PROXY_IP = "2a06:98c0:3600::103";
 const PUSH_TOKEN_RETENTION_SECONDS = 90 * 24 * 60 * 60;
 const APNS_JWT_MAX_AGE_SECONDS = 50 * 60;
 
@@ -88,6 +91,9 @@ function routeConnectRequest(request: Request, url: URL): Response {
 }
 
 async function registerPushToken(request: Request, env: Env): Promise<Response> {
+  const retry = await pushRegistrationRateLimit(request, env);
+  if (retry) return retry;
+
   const payload = await readJSONObject(request);
   if (!payload.ok) {
     return payload.response;
@@ -118,6 +124,42 @@ async function registerPushToken(request: Request, env: Env): Promise<Response> 
     expirationTtl: PUSH_TOKEN_RETENTION_SECONDS
   });
   return jsonResponse({ ok: true, registered: true, environment }, 201);
+}
+
+async function pushRegistrationRateLimit(request: Request, env: Env): Promise<Response | undefined> {
+  const limiter = env.PUSH_REGISTRATION_RATE_LIMITER;
+  if (!limiter || typeof request.cf?.colo !== "string") return;
+
+  // Only use Cloudflare's ingress IP, not application-supplied forwarding headers.
+  // Cross-zone Worker traffic has a shared platform address, not a client IP.
+  const visitor = request.headers.get("cf-connecting-ip")?.trim().toLowerCase();
+  if (!visitor) return;
+
+  let key: string;
+  try {
+    if (visitor.includes(":") && /^[0-9a-f:.]+$/.test(visitor)) {
+      key = new URL(`http://[${visitor}]/`).hostname.slice(1, -1);
+    } else if (/^(?:[0-9]{1,3}\.){3}[0-9]{1,3}$/.test(visitor)) {
+      key = new URL(`http://${visitor}/`).hostname;
+    } else {
+      return;
+    }
+  } catch {
+    return;
+  }
+  if (key === CLOUDFLARE_WORKER_PROXY_IP) return;
+
+  try {
+    if ((await limiter.limit({ key })).success) return;
+  } catch {
+    // Retain registration availability during a platform service incident.
+    console.warn("Push registration rate limiter temporarily unavailable");
+    return;
+  }
+
+  const response = errorResponse(429, "rate_limited", "Too many push registrations. Please try again later.");
+  response.headers.set("retry-after", String(PUSH_REGISTRATION_RETRY_SECONDS));
+  return response;
 }
 
 async function relayHomeAssistantPush(request: Request, env: Env): Promise<Response> {

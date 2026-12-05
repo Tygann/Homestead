@@ -183,3 +183,15 @@ If `HOMESTEAD_PUSH_ADMIN_TOKEN` is not configured, the endpoint rejects all requ
 ## Notification interaction payloads
 
 The local relay forwards Home Assistant's official `registration_info.webhook_id` to APNs top-level `webhook_id`, preserving `data` (including `url`, `actions`, and `action_data`). Notifications with actions use the `HomesteadDynamic` content-extension category. Ordinary alerts keep their existing payload shape. This source update requires an authorized Worker deployment before background URL/action acceptance; local implementation does not change the deployed Worker. Never infer a notification's server from the app's active profile.
+
+
+### Push registration traffic guard
+
+`/mobile-app/register-push-token` uses an approximate 60 requests per minute per
+Cloudflare location and visitor address. It uses only Cloudflare-provided
+`CF-Connecting-IP` on platform-ingress requests and returns `429` with a
+`Retry-After` header when throttled. Home Assistant delivery and admin testing
+are unchanged. The guard does not replace authenticated enrollment and allows
+registration when the binding or a usable platform-provided visitor identity
+is unavailable. The namespace in `wrangler.jsonc` must remain unique to this
+limiter within the Cloudflare account.
