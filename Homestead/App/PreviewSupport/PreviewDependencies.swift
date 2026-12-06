@@ -130,6 +130,16 @@ struct PreviewDependencies {
             }
         }
         if RuntimeEnvironment.dashboardCardReferenceState == "resize" {
+            if ProcessInfo.processInfo.arguments.contains("--preview-layout-chip-overflow") {
+                let extraChipEntities = [
+                    "light.living_room_lamps", "sensor.living_room_humidity", "media_player.living_room",
+                    "light.kitchen_pendants", "light.bedroom", "fan.bedroom",
+                    "sensor.front_door_battery", "climate.downstairs", "cover.primary_shades"
+                ]
+                for entityID in extraChipEntities {
+                    _ = dependencies.dashboardConfiguration.add(source: .entity(entityID), presentation: .chip)
+                }
+            }
             _ = dependencies.dashboardConfiguration.add(source: .summary(.security), presentation: .chip)
         }
         return dependencies

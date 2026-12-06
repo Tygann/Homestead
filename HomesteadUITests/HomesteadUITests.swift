@@ -91,14 +91,45 @@ final class HomesteadUITests: XCTestCase {
         app.launchArguments = [
             "--preview-screen", "home",
             "--preview-card-state", "resize",
-            "--preview-appearance", "light"
+            "--preview-appearance", "light",
+            "--preview-layout-chip-overflow"
         ]
         app.launch()
+        let alex = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Alex")).firstMatch
+        XCTAssertTrue(alex.waitForExistence(timeout: 15), "The fictional dashboard did not render")
+        func capture(_ name: String) {
+            let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+            attachment.name = name
+            attachment.lifetime = .keepAlways
+            add(attachment)
+        }
+        capture("Dashboard chip row before scroll")
+
+        let rowY = (alex.frame.midY - app.frame.minY) / app.frame.height
+        let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.66, dy: rowY))
+        let to = app.coordinate(withNormalizedOffset: CGVector(dx: 0.17, dy: rowY))
         let security = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Security")).firstMatch
-        XCTAssertTrue(security.waitForExistence(timeout: 15), "The fictional dashboard did not render")
-        let dashboard = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-        dashboard.name = "Dashboard with summary chips and tiles (initial simulator pose)"
-        dashboard.lifetime = .keepAlways
-        add(dashboard)
+        // Offscreen SwiftUI buttons can have an invalid activation point.
+        // Drag first, then wait for the chip's real frame to enter the window.
+        for _ in 0..<8 {
+            from.press(forDuration: 0.05, thenDragTo: to)
+            if security.exists {
+                let frame = security.frame
+                if frame.width > 5, frame.minX >= app.frame.minX,
+                   frame.maxX < app.frame.maxX, frame.midX < app.frame.maxX - 45 { break }
+            }
+        }
+        let trailingFrame = security.frame
+        guard !trailingFrame.isEmpty, trailingFrame.minX >= app.frame.minX,
+              trailingFrame.maxX < app.frame.maxX, trailingFrame.midX < app.frame.maxX - 45 else {
+            XCTFail("The last chip did not scroll clear of the side controls")
+            return
+        }
+        XCTAssertTrue(security.isHittable, "The fully visible last chip should be tappable")
+        capture("Dashboard chip row at the trailing endpoint")
+
+        security.tap()
+        XCTAssertTrue(alex.waitForNonExistence(timeout: 5), "Tapping the last chip should open its summary")
+        capture("Security summary opened from the trailing chip")
     }
 }
