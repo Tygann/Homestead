@@ -1,4 +1,4 @@
-name: iPhone layout checks
+name: Dashboard layout verification only
 
 on:
   pull_request:
