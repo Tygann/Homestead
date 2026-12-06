@@ -84,4 +84,21 @@ final class HomesteadUITests: XCTestCase {
             XCUIApplication().launch()
         }
     }
+
+    @MainActor
+    func testDashboardLayoutCapture() {
+        let app = XCUIApplication()
+        app.launchArguments = [
+            "--preview-screen", "home",
+            "--preview-card-state", "resize",
+            "--preview-appearance", "light"
+        ]
+        app.launch()
+        let security = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Security")).firstMatch
+        XCTAssertTrue(security.waitForExistence(timeout: 15), "The fictional dashboard did not render")
+        let dashboard = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        dashboard.name = "Dashboard with summary chips and tiles (initial simulator pose)"
+        dashboard.lifetime = .keepAlways
+        add(dashboard)
+    }
 }

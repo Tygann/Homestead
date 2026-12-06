@@ -1,0 +1,90 @@
+name: iPhone layout checks
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/iphone-layout.yml'
+  workflow_dispatch:
+    inputs:
+      devices:
+        description: Simulator to check
+        type: choice
+        options: [regular, duo, both]
+        default: duo
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: iphone-layout-${{ github.ref }}-${{ inputs.devices || 'both' }}
+  cancel-in-progress: true
+
+jobs:
+  layout:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: xcode-27
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        device: ${{ fromJSON(inputs.devices == 'regular' && '["regular"]' || inputs.devices == 'duo' && '["duo"]' || '["regular","duo"]') }}
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+      SIMULATOR_CHOICE: ${{ matrix.device }}
+      SELECTOR: HomesteadUITests/HomesteadUITests/testDashboardLayoutCapture
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Select the exact iOS 27.2 simulator
+        shell: bash
+        run: |
+          simulator_id="$(xcrun simctl list devices available -j | python3 -c '
+          import json, os, sys
+          devices = json.load(sys.stdin)["devices"]
+          choice = os.environ["SIMULATOR_CHOICE"]
+          base = "com.apple.CoreSimulator.SimRuntime.iOS-27-2"
+          if choice == "duo":
+              matches = [(runtime, device["udid"]) for runtime, entries in devices.items()
+                         if runtime.startswith(base + "-") or runtime == base
+                         for device in entries if device["name"] == "iPhone Duo"]
+          else:
+              matches = [(base, device["udid"]) for device in devices.get(base, [])
+                         if device["name"] == "iPhone 17"]
+          if len(matches) != 1:
+              sys.exit(f"Expected one {choice} iOS 27.2 simulator; found {matches}")
+          print(f"Selected {choice}: {matches[0][0]}", file=sys.stderr)
+          print(matches[0][1])
+          ')"
+          echo "SIMULATOR_ID=$simulator_id" >> "$GITHUB_ENV"
+          printf 'Simulator: **%s** (%s)\n' "$SIMULATOR_CHOICE" "$simulator_id" >> "$GITHUB_STEP_SUMMARY"
+      - name: Run focused layout smoke and verify execution
+        shell: bash
+        run: |
+          result="$RUNNER_TEMP/iPhoneLayout.xcresult"
+          xcodebuild test -project Homestead.xcodeproj -scheme Homestead -configuration Debug \
+            -destination "platform=iOS Simulator,id=$SIMULATOR_ID" \
+            "-only-testing:$SELECTOR" -parallel-testing-enabled NO -resultBundlePath "$result"
+          python3 -B Scripts/verify_xcresult_tests.py "$result" "$SELECTOR"
+      - name: Check simulator test storage
+        if: success() || failure()
+        run: Scripts/xcode_storage_hygiene.sh
+      - name: Export layout captures
+        if: success() || failure()
+        shell: bash
+        run: |
+          if test -d "$RUNNER_TEMP/iPhoneLayout.xcresult"; then
+            xcrun xcresulttool export attachments \
+              --path "$RUNNER_TEMP/iPhoneLayout.xcresult" \
+              --output-path "$RUNNER_TEMP/iPhoneLayout"
+          fi
+      - name: Upload fixture screenshots
+        if: success() || failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: iphone-layout-${{ matrix.device }}
+          path: ${{ runner.temp }}/iPhoneLayout/*.png
+          retention-days: 7
+          if-no-files-found: error
