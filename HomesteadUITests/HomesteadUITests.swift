@@ -109,12 +109,23 @@ final class HomesteadUITests: XCTestCase {
         let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.66, dy: rowY))
         let to = app.coordinate(withNormalizedOffset: CGVector(dx: 0.17, dy: rowY))
         let security = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Security")).firstMatch
+        // Offscreen SwiftUI buttons can have an invalid activation point.
+        // Drag first, then wait for the chip's real frame to enter the window.
         for _ in 0..<8 {
-            if security.exists, security.isHittable, security.frame.midX < app.frame.maxX - 45 { break }
             from.press(forDuration: 0.05, thenDragTo: to)
+            if security.exists {
+                let frame = security.frame
+                if frame.width > 5, frame.minX >= app.frame.minX,
+                   frame.maxX < app.frame.maxX, frame.midX < app.frame.maxX - 45 { break }
+            }
         }
-        XCTAssertTrue(security.isHittable, "The last chip should scroll clear of the side controls")
-        XCTAssertLessThan(security.frame.maxX, app.frame.maxX)
+        let trailingFrame = security.frame
+        guard !trailingFrame.isEmpty, trailingFrame.minX >= app.frame.minX,
+              trailingFrame.maxX < app.frame.maxX, trailingFrame.midX < app.frame.maxX - 45 else {
+            XCTFail("The last chip did not scroll clear of the side controls")
+            return
+        }
+        XCTAssertTrue(security.isHittable, "The fully visible last chip should be tappable")
         capture("Dashboard chip row at the trailing endpoint")
 
         security.tap()
