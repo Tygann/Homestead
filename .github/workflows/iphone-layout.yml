@@ -60,11 +60,21 @@ jobs:
           ')"
           echo "SIMULATOR_ID=$simulator_id" >> "$GITHUB_ENV"
           printf 'Simulator: **%s** (%s)\n' "$SIMULATOR_CHOICE" "$simulator_id" >> "$GITHUB_STEP_SUMMARY"
+      - name: Build for layout checks
+        shell: bash
+        run: |
+          xcodebuild build-for-testing -project Homestead.xcodeproj -scheme Homestead -configuration Debug \
+            -destination "platform=iOS Simulator,id=$SIMULATOR_ID" \
+            -derivedDataPath "$RUNNER_TEMP/HomesteadLayoutDerivedData"
+      - name: Boot simulator
+        timeout-minutes: 8
+        run: xcrun simctl bootstatus "$SIMULATOR_ID" -b
       - name: Run focused layout smoke and verify execution
         shell: bash
         run: |
           result="$RUNNER_TEMP/iPhoneLayout.xcresult"
-          xcodebuild test -project Homestead.xcodeproj -scheme Homestead -configuration Debug \
+          xcodebuild test-without-building -project Homestead.xcodeproj -scheme Homestead -configuration Debug \
+            -derivedDataPath "$RUNNER_TEMP/HomesteadLayoutDerivedData" \
             -destination "platform=iOS Simulator,id=$SIMULATOR_ID" \
             "-only-testing:$SELECTOR" -parallel-testing-enabled NO -resultBundlePath "$result"
           python3 -B Scripts/verify_xcresult_tests.py "$result" "$SELECTOR"
