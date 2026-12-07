@@ -16,6 +16,10 @@ struct ContentView: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage("homestead.notificationSetupPromptHandled") private var hasHandledNotificationSetupPrompt = false
+    private enum MainTab: Hashable { case home, areas, browse }
+
+    @State private var activeMainTab: MainTab?
+    @State private var browseSearchPresented = false
     @State private var presentedAppSheet: AppSheetDestination?
     @State private var isShowingNotificationSetupPrompt = false
     @State private var widgetEntityDestination: WidgetEntityDestination?
@@ -279,27 +283,34 @@ struct ContentView: View {
     }
 
     private func mainTabs(chrome: AppChromePresentation) -> some View {
-        TabView {
+        TabView(selection: Binding(
+            get: { activeMainTab ?? (tabSettings.primaryTab == .home ? .home : .areas) },
+            set: { nextTab in
+                guard activeMainTab != nextTab else { return }
+                activeMainTab = nextTab
+                browseSearchPresented = nextTab == .browse
+            }
+        )) {
             if tabSettings.primaryTab == .home {
-                Tab("Home", systemImage: "house.fill") {
+                Tab("Home", systemImage: "house.fill", value: MainTab.home) {
                     tabContent(statusAccessoryState: chrome.statusAccessoryState) {
                         DashboardView()
                     }
                 }
 
-                Tab("Areas", systemImage: "square.split.bottomrightquarter") {
+                Tab("Areas", systemImage: "square.split.bottomrightquarter", value: MainTab.areas) {
                     tabContent(statusAccessoryState: chrome.statusAccessoryState) {
                         AreasView()
                     }
                 }
             } else {
-                Tab("Areas", systemImage: "square.split.bottomrightquarter") {
+                Tab("Areas", systemImage: "square.split.bottomrightquarter", value: MainTab.areas) {
                     tabContent(statusAccessoryState: chrome.statusAccessoryState) {
                         AreasView()
                     }
                 }
 
-                Tab("Home", systemImage: "house.fill") {
+                Tab("Home", systemImage: "house.fill", value: MainTab.home) {
                     tabContent(statusAccessoryState: chrome.statusAccessoryState) {
                         DashboardView()
                     }
@@ -307,20 +318,24 @@ struct ContentView: View {
             }
 
             if #available(iOS 27.0, *) {
-                Tab("Browse", systemImage: "magnifyingglass", role: .prominent) {
+                Tab("Browse", systemImage: "magnifyingglass", value: MainTab.browse, role: .prominent) {
                     tabContent(statusAccessoryState: chrome.statusAccessoryState) {
-                        DevicesView()
+                        DevicesView(searchPresented: $browseSearchPresented)
                     }
                 }
             } else {
-                Tab("Browse", systemImage: "magnifyingglass", role: .search) {
+                Tab("Browse", systemImage: "magnifyingglass", value: MainTab.browse, role: .search) {
                     tabContent(statusAccessoryState: chrome.statusAccessoryState) {
-                        DevicesView()
+                        DevicesView(searchPresented: $browseSearchPresented)
                     }
                 }
             }
         }
         .id(connectionSettings.activeProfileID)
+        .onChange(of: connectionSettings.activeProfileID) { _, _ in
+            activeMainTab = nil
+            browseSearchPresented = false
+        }
     }
 
     private func tabContent<Content: View>(

@@ -1,12 +1,17 @@
 import SwiftUI
 
 struct DevicesView: View {
+    @Binding var searchPresented: Bool
+    @State private var query = ""
+
     var body: some View {
         EntityBrowserList(
             hiddenEntityIDs: [],
             emptyTitle: "No Devices",
             emptySystemImage: "square.grid.2x2",
+            searchText: $query,
             groupingPersistenceKey: "homestead.browse.grouping",
+            showsSearchField: false,
             initialGrouping: .name,
             rowAction: { _ in },
             rowDestination: { entityBox in
@@ -20,13 +25,15 @@ struct DevicesView: View {
         )
         .navigationTitle("Browse")
         .toolbarTitleDisplayMode(.inlineLarge)
+        .searchable(text: $query, isPresented: $searchPresented, placement: .navigationBarDrawer)
     }
 }
 
 #if DEBUG
 #Preview {
+    @Previewable @State var searchPresented = false
     NavigationStack {
-        DevicesView()
+        DevicesView(searchPresented: $searchPresented)
     }
     .withPreviewEnvironment()
 }
