@@ -26,6 +26,7 @@ struct DevicesView: View {
         .navigationTitle("Browse")
         .toolbarTitleDisplayMode(.inlineLarge)
         .searchable(text: $query, isPresented: $searchPresented, placement: .navigationBarDrawer)
+        .searchPresentationToolbarBehavior(.avoidHidingContent)
     }
 }
 
