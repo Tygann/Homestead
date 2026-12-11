@@ -1,4 +1,2 @@
-• Tap Browse to start typing a device name right away. Cancel search to stay on the device list.
-• On iPhone Duo, dashboard tiles stay clear of the side controls while the summary chips can scroll behind them. Try scrolling to the last chip.
-• Renamed the picker in Settings → Appearance to Theme.
-• Fixed an issue that could prevent existing light and switch widgets from loading saved state after an update.
+• Open Browse and verify Search still focuses automatically.
+• Tap the native X with the search field empty, then repeat after typing. The keyboard should close, Browse should stay selected, and the device list should settle without jumping down and back up.
