@@ -1,2 +1,3 @@
 • Open Browse and verify Search still focuses automatically.
 • Tap the native X with the search field empty, then repeat after typing. The keyboard should close, Browse should stay selected, and the device list should settle without jumping down and back up.
+• On iPhone Duo, verify the Settings avatar sits above the Dashboard menu and still opens Settings.
