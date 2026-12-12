@@ -9,6 +9,16 @@ struct AreasView: View {
     private let areaCardSize = DashboardCardSize.square
 
     var body: some View {
+        if #available(iOS 27.1, *) {
+            AreasToolbarEdgeReader { edge in
+                areasBody(usesSideToolbar: edge != nil)
+            }
+        } else {
+            areasBody(usesSideToolbar: false)
+        }
+    }
+
+    private func areasBody(usesSideToolbar: Bool) -> some View {
         let presentation = AreasOverviewPresentation.make(from: stateStore)
 
         ScrollView {
@@ -49,8 +59,15 @@ struct AreasView: View {
         .navigationTitle("Areas")
         .toolbarTitleDisplayMode(.inlineLarge)
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                SettingsAccountButton()
+            if #available(iOS 27.1, *), usesSideToolbar {
+                ToolbarItem(placement: .topBarPinnedTrailing) {
+                    SettingsAccountButton()
+                }
+                .axisBehavior(.verticalPreferred)
+            } else {
+                ToolbarItem(placement: .topBarTrailing) {
+                    SettingsAccountButton()
+                }
             }
         }
     }
@@ -119,6 +136,14 @@ struct AreasView: View {
     private func areaTransitionID(for area: DashboardAreaSummary) -> String {
         "area-\(area.id)"
     }
+}
+
+@available(iOS 27.1, *)
+private struct AreasToolbarEdgeReader<Content: View>: View {
+    @Environment(\.toolbarVerticalEdge) private var edge
+    @ViewBuilder let content: (HorizontalEdge?) -> Content
+
+    var body: some View { content(edge) }
 }
 
 private struct AreasOverviewPresentation {
