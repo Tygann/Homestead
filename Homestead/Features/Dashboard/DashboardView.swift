@@ -68,8 +68,16 @@ struct DashboardView: View {
 
                 ToolbarSpacer(.fixed, placement: .topBarTrailing)
 
-                ToolbarItem(placement: .topBarTrailing) {
-                    SettingsAccountButton()
+                if #available(iOS 27.1, *), rail.edge != nil {
+                    // The custom avatar stays horizontal unless it opts into the side toolbar.
+                    ToolbarItem(placement: .topBarPinnedTrailing) {
+                        SettingsAccountButton()
+                    }
+                    .axisBehavior(.verticalPreferred)
+                } else {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        SettingsAccountButton()
+                    }
                 }
             }
         }
