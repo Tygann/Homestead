@@ -21,7 +21,7 @@ struct AreasView: View {
     private func areasBody(usesSideToolbar: Bool) -> some View {
         let presentation = AreasOverviewPresentation.make(from: stateStore)
 
-        ScrollView {
+        return ScrollView {
             VStack(alignment: .leading, spacing: AppSpacing.large) {
                 if !stateStore.hasLoadedInitialSnapshot {
                     AreasRestoringSnapshotView()
