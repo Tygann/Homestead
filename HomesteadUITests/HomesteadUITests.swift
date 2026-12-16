@@ -62,6 +62,32 @@ final class HomesteadUITests: XCTestCase {
             screenshot.name = "Homestead Settings - \(appearance)"
             screenshot.lifetime = .keepAlways
             add(screenshot)
+
+            for (screen, labels) in [
+                ("Privacy & Permissions", ["Local Network", "Location"]),
+                ("iCloud", ["Servers", "Dashboards", "Safety", "Appearance"])
+            ] {
+                let row = app.staticTexts[screen]
+                for _ in 0..<6 {
+                    if row.isHittable { break }
+                    app.swipeUp()
+                }
+                XCTAssertTrue(row.isHittable)
+                row.tap()
+                let bar = app.navigationBars[screen]
+                XCTAssertTrue(bar.waitForExistence(timeout: 10))
+                for label in labels {
+                    XCTAssertTrue(app.staticTexts[label].exists)
+                }
+                if screen == "iCloud" {
+                    XCTAssertTrue(app.switches["iCloud Sync"].exists)
+                }
+                let detailScreenshot = XCTAttachment(screenshot: app.screenshot())
+                detailScreenshot.name = "Homestead \(screen) badges - \(appearance)"
+                detailScreenshot.lifetime = .keepAlways
+                add(detailScreenshot)
+                bar.buttons.firstMatch.tap()
+            }
             app.terminate()
         }
     }

@@ -20,6 +20,7 @@ struct NativePermissionsSettingsView: View {
                     title: "Local Network",
                     message: localNetworkMessage,
                     systemImage: "network",
+                    tint: .blue,
                     presentation: .make(
                         status: nativePermissionService.status.localNetwork,
                         supportsInAppRequest: false
@@ -31,6 +32,7 @@ struct NativePermissionsSettingsView: View {
                     title: "Location",
                     message: locationMessage,
                     systemImage: "location",
+                    tint: .teal,
                     presentation: .make(
                         status: nativePermissionService.status.location,
                         isRequesting: nativePermissionService.isRequestingLocationAccess
@@ -169,6 +171,7 @@ private struct NativePermissionStatusRow: View {
     let title: String
     let message: String
     let systemImage: String
+    let tint: Color
     let presentation: NativePermissionRowPresentation
     let action: (NativePermissionRowAction) -> Void
 
@@ -217,9 +220,7 @@ private struct NativePermissionStatusRow: View {
     }
 
     private var permissionIcon: some View {
-        Image(systemName: systemImage)
-            .foregroundStyle(Color.accentColor)
-            .frame(width: 28)
+        SettingsRowIcon(systemImage: systemImage, tint: tint)
             .accessibilityHidden(true)
     }
 
