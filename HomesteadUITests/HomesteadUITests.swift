@@ -33,6 +33,24 @@ final class HomesteadUITests: XCTestCase {
             XCTAssertTrue(root.waitForExistence(timeout: 10))
             root.tap()
 
+            let account = app.descendants(matching: .any)
+                .matching(identifier: "settings-account-row").firstMatch
+            XCTAssertTrue(account.waitForExistence(timeout: 10))
+            account.tap()
+            let accountBar = app.navigationBars["Account"]
+            XCTAssertTrue(accountBar.waitForExistence(timeout: 10))
+            XCTAssertTrue(app.staticTexts["Internal URL"].exists)
+            XCTAssertTrue(app.staticTexts["External URL"].exists)
+            XCTAssertTrue(app.staticTexts["Active Connection"].exists)
+            let accountScreenshot = XCTAttachment(screenshot: app.screenshot())
+            accountScreenshot.name = "Homestead Account badges - \(appearance)"
+            accountScreenshot.lifetime = .keepAlways
+            add(accountScreenshot)
+
+            let back = accountBar.buttons.firstMatch
+            XCTAssertTrue(back.exists)
+            back.tap()
+
             let notifications = app.staticTexts["Notifications"]
             for _ in 0..<5 {
                 if notifications.isHittable { break }
