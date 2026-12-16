@@ -416,7 +416,7 @@ struct DashboardDetailSettingsView: View {
         List {
             Section {
                 VStack(spacing: AppSpacing.medium) {
-                    SettingsDashboardPhonePreview(
+                    SettingsDashboardPreview(
                         width: 178,
                         items: dashboard.items,
                         dashboardTitle: dashboard.resolvedDisplayTitle,

@@ -62,6 +62,23 @@ final class HomesteadUITests: XCTestCase {
             screenshot.name = "Homestead Theme picker - \(appearance)"
             screenshot.lifetime = .keepAlways
             add(screenshot)
+            let wallpaper = app.descendants(matching: .any)
+                .matching(identifier: "settings-dashboard-wallpaper-preview").firstMatch
+            for _ in 0..<4 {
+                if wallpaper.isHittable { break }
+                app.swipeUp()
+            }
+            XCTAssertTrue(wallpaper.isHittable)
+            let window = app.windows.firstMatch.frame
+            XCTAssertGreaterThan(wallpaper.frame.height, 0)
+            XCTAssertGreaterThan(window.height, 0)
+            XCTAssertEqual(wallpaper.frame.width / wallpaper.frame.height,
+                           window.width / window.height, accuracy: 0.05)
+
+            let wallpaperScreenshot = XCTAttachment(screenshot: app.screenshot())
+            wallpaperScreenshot.name = "Homestead window-shaped wallpaper preview - \(appearance)"
+            wallpaperScreenshot.lifetime = .keepAlways
+            add(wallpaperScreenshot)
             app.terminate()
         }
     }

@@ -1,16 +1,22 @@
 import SwiftUI
 import UIKit
 
-nonisolated enum SettingsDashboardPhonePreviewMetrics {
-    static let aspectRatio: CGFloat = 0.49
+nonisolated enum SettingsDashboardPreviewMetrics {
+    static let fallbackAspectRatio: CGFloat = 0.49
 
-    static func size(forWidth width: CGFloat) -> CGSize {
-        let resolvedWidth = max(0, width)
+    static func size(window: CGSize, preferredWidth: CGFloat, availableWidth: CGFloat) -> CGSize {
+        let width = max(0, min(preferredWidth * 1.65, availableWidth))
+        let aspectRatio = window.width > 0 && window.height > 0
+            && window.width.isFinite && window.height.isFinite
+            ? window.width / window.height : fallbackAspectRatio
+        // Keep the unfolded preview readable without making the settings row a full screen.
+        let heightLimit = max(0, preferredWidth) / fallbackAspectRatio
+        let resolvedWidth = min(width, heightLimit * aspectRatio)
         return CGSize(width: resolvedWidth, height: resolvedWidth / aspectRatio)
     }
 }
 
-struct SettingsDashboardPhonePreview: View {
+struct SettingsDashboardPreview: View {
     private static let referenceWidth: CGFloat = 178
 
     let width: CGFloat
@@ -20,7 +26,10 @@ struct SettingsDashboardPhonePreview: View {
     let wallpaperRevision: Int
     let accessibilityLabel: String
 
+    @Environment(\.colorScheme) private var colorScheme
     @State private var previewImage: UIImage?
+    @State private var windowProfile = SettingsPreviewWindowProfile()
+    @State private var availableWidth: CGFloat = 0
 
     init(
         width: CGFloat = 178,
@@ -39,60 +48,116 @@ struct SettingsDashboardPhonePreview: View {
     }
 
     var body: some View {
-        let size = SettingsDashboardPhonePreviewMetrics.size(forWidth: width)
+        Group {
+            if #available(iOS 27.1, *) {
+                SettingsPreviewToolbarEdgeReader { edge in
+                    measuredPreview(chrome: edge.map { $0 == .leading ? .leading : .trailing }
+                        ?? (windowProfile.usesTopTabs ? .top : .bottom))
+                }
+            } else {
+                measuredPreview(chrome: windowProfile.usesTopTabs ? .top : .bottom)
+            }
+        }
+    }
 
-        previewCanvas(size: size)
+    private func measuredPreview(chrome: PreviewChrome) -> some View {
+        let size = SettingsDashboardPreviewMetrics.size(
+            window: windowProfile.size,
+            preferredWidth: width,
+            availableWidth: availableWidth > 0 ? availableWidth : width
+        )
+        return previewCanvas(size: size, chrome: chrome)
             .frame(width: size.width, height: size.height)
             .shadow(color: .black.opacity(0.08), radius: 14, y: 8)
+            .accessibilityElement(children: .ignore)
             .accessibilityLabel(accessibilityLabel)
+            .accessibilityIdentifier("settings-dashboard-wallpaper-preview")
             .task(id: previewTaskID) {
                 loadPreviewImage()
             }
+            .frame(maxWidth: .infinity)
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { availableWidth = $0 }
+            .background {
+                SettingsPreviewWindowReader { windowProfile = $0 }
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
     }
 
-    private func previewCanvas(size: CGSize) -> some View {
-        let scale = size.width / Self.referenceWidth
-        let contentPadding = 11 * scale
-        let contentSize = CGSize(
-            width: size.width - (contentPadding * 2),
-            height: size.height - (contentPadding * 2)
-        )
-        let phoneShape = RoundedRectangle(cornerRadius: 28 * scale, style: .continuous)
+    private func previewCanvas(size: CGSize, chrome: PreviewChrome) -> some View {
+        let scale = min(size.width / Self.referenceWidth, size.height / 220, 1.1)
+        let padding = 11 * scale
+        let topPadding = padding + (chrome == .top ? 36 * scale : 0)
+        let bottomPadding = padding + (chrome == .bottom ? 34 * scale : 0)
+        let leadingPadding = padding + (chrome == .leading ? 33 * scale : 0)
+        let trailingPadding = padding + (chrome == .trailing ? 33 * scale : 0)
+        let contentWidth = max(0, size.width - leadingPadding - trailingPadding)
+        let contentHeight = max(0, size.height - topPadding - bottomPadding)
+        let frameShape = RoundedRectangle(cornerRadius: 28 * scale, style: .continuous)
 
         return ZStack {
             previewBackground(in: size)
         }
-            .frame(width: size.width, height: size.height)
-            .overlay(alignment: .top) {
-                VStack(spacing: 0) {
-                    previewHeader(scale: scale)
-                        .padding(.bottom, 15 * scale)
-
-                    SettingsDashboardLayoutMiniature(
-                        items: items,
-                        contentWidth: contentSize.width,
-                        renderScale: scale
-                    )
-                }
-                .frame(
-                    width: contentSize.width,
-                    height: contentSize.height,
-                    alignment: .top
-                )
-                .padding(contentPadding)
-                .clipped()
+        .frame(width: size.width, height: size.height)
+        .overlay(alignment: .topLeading) {
+            VStack(spacing: 0) {
+                previewHeader(scale: scale)
+                    .padding(.bottom, 15 * scale)
+                SettingsDashboardLayoutMiniature(items: items, contentWidth: contentWidth, renderScale: scale)
             }
-            .clipShape(phoneShape)
-            .overlay(alignment: .bottom) {
+            .frame(width: contentWidth, height: contentHeight, alignment: .top)
+            .clipped()
+            .padding(.top, topPadding)
+            .padding(.leading, leadingPadding)
+        }
+        .overlay(alignment: chrome.alignment) {
+            switch chrome {
+            case .top, .bottom:
                 previewBottomChrome(scale: scale)
-                .padding(.horizontal, 10 * scale)
-                .padding(.bottom, contentPadding)
+                    .padding(.horizontal, 10 * scale)
+                    .padding(chrome == .top ? .top : .bottom, padding)
+            case .leading, .trailing:
+                previewSideChrome(scale: scale)
+                    .padding(chrome == .leading ? .leading : .trailing, padding)
             }
-            .overlay {
-                phoneShape
-                .strokeBorder(Color.white.opacity(0.18), lineWidth: max(0.5, scale))
+        }
+        .overlay {
+            frameShape.strokeBorder(Color.white.opacity(0.18), lineWidth: max(0.5, scale))
+        }
+        .clipShape(frameShape)
+    }
+
+    private enum PreviewChrome {
+        case top, bottom, leading, trailing
+
+        var alignment: Alignment {
+            switch self {
+            case .top: .top
+            case .bottom: .bottom
+            case .leading: .leading
+            case .trailing: .trailing
             }
-            .clipShape(phoneShape)
+        }
+    }
+
+    private func previewSideChrome(scale: CGFloat) -> some View {
+        VStack(spacing: 6 * scale) {
+            VStack(spacing: 3 * scale) {
+                Image(systemName: "house.fill")
+                    .frame(width: 24 * scale, height: 24 * scale)
+                    .background(.white.opacity(0.13), in: Circle())
+                Image(systemName: "square.split.bottomrightquarter.fill")
+                    .frame(width: 24 * scale, height: 24 * scale)
+            }
+            .padding(3 * scale)
+            .background(.thinMaterial, in: Capsule())
+
+            Image(systemName: "magnifyingglass")
+                .frame(width: 30 * scale, height: 30 * scale)
+                .background(.thinMaterial, in: Circle())
+        }
+        .font(.system(size: 10 * scale, weight: .semibold))
+        .foregroundStyle(.white)
     }
 
     private var previewTaskID: String {
@@ -111,8 +176,8 @@ struct SettingsDashboardPhonePreview: View {
                 .frame(width: size.width, height: size.height)
                 .clipped()
 
-            Color.black.opacity(0.10)
-            Color(.systemGroupedBackground).opacity(0.12)
+            Color.black.opacity(HomesteadWallpaperTone.shade(for: colorScheme))
+            Color(.systemGroupedBackground).opacity(HomesteadWallpaperTone.tint(for: colorScheme))
         } else {
             LinearGradient(
                 colors: [
@@ -218,6 +283,63 @@ struct SettingsDashboardPhonePreview: View {
         }
 
         previewImage = image
+    }
+}
+
+@available(iOS 27.1, *)
+private struct SettingsPreviewToolbarEdgeReader<Content: View>: View {
+    @Environment(\.toolbarVerticalEdge) private var edge
+    @ViewBuilder let content: (HorizontalEdge?) -> Content
+
+    var body: some View { content(edge) }
+}
+
+private struct SettingsPreviewWindowProfile: Equatable {
+    var size: CGSize = .zero
+    var usesTopTabs = false
+}
+
+private struct SettingsPreviewWindowReader: UIViewRepresentable {
+    let onChange: (SettingsPreviewWindowProfile) -> Void
+
+    func makeUIView(context: Context) -> WindowProbe { WindowProbe() }
+
+    func updateUIView(_ view: WindowProbe, context: Context) {
+        view.onChange = onChange
+        view.measure()
+    }
+
+    final class WindowProbe: UIView {
+        var onChange: ((SettingsPreviewWindowProfile) -> Void)?
+        private var previous: SettingsPreviewWindowProfile?
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            measure()
+        }
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            measure()
+        }
+
+        override func safeAreaInsetsDidChange() {
+            super.safeAreaInsetsDidChange()
+            measure()
+        }
+
+        func measure() {
+            // The List may be in a sheet. Crop against its own full window, not the sheet.
+            guard let window, let onChange else { return }
+            let profile = SettingsPreviewWindowProfile(
+                size: window.bounds.size,
+                usesTopTabs: window.traitCollection.userInterfaceIdiom == .pad
+                    && window.traitCollection.horizontalSizeClass == .regular
+            )
+            guard profile != previous else { return }
+            previous = profile
+            Task { @MainActor in onChange(profile) }
+        }
     }
 }
 
