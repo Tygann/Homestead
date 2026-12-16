@@ -30,6 +30,9 @@ struct SettingsDashboardPreview: View {
     @State private var previewImage: UIImage?
     @State private var windowProfile = SettingsPreviewWindowProfile()
     @State private var availableWidth: CGFloat = 0
+    #if DEBUG
+    @State private var measuredPreviewSize: CGSize = .zero
+    #endif
 
     init(
         width: CGFloat = 178,
@@ -66,12 +69,12 @@ struct SettingsDashboardPreview: View {
             preferredWidth: width,
             availableWidth: availableWidth > 0 ? availableWidth : width
         )
-        return previewCanvas(size: size, chrome: chrome)
-            .frame(width: size.width, height: size.height)
+        let canvas = measuredCanvas(size: size, chrome: chrome)
             .shadow(color: .black.opacity(0.08), radius: 14, y: 8)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(accessibilityLabel)
             .accessibilityIdentifier("settings-dashboard-wallpaper-preview")
+        return exposeGeometryForPreviewTests(canvas)
             .task(id: previewTaskID) {
                 loadPreviewImage()
             }
@@ -83,6 +86,41 @@ struct SettingsDashboardPreview: View {
                     .accessibilityHidden(true)
             }
     }
+
+    @ViewBuilder
+    private func measuredCanvas(size: CGSize, chrome: PreviewChrome) -> some View {
+        let canvas = previewCanvas(size: size, chrome: chrome)
+            .frame(width: size.width, height: size.height)
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("--preview-screen") {
+            canvas.onGeometryChange(for: CGSize.self) { $0.size } action: { measuredPreviewSize = $0 }
+        } else {
+            canvas
+        }
+        #else
+        canvas
+        #endif
+    }
+
+    @ViewBuilder
+    private func exposeGeometryForPreviewTests<Canvas: View>(_ canvas: Canvas) -> some View {
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("--preview-screen") {
+            canvas.accessibilityValue(geometryTestAccessibilityValue)
+        } else {
+            canvas
+        }
+        #else
+        canvas
+        #endif
+    }
+
+    #if DEBUG
+    private var geometryTestAccessibilityValue: String {
+        guard measuredPreviewSize.height > 0 else { return "" }
+        return "canvas-ratio:" + String(Double(measuredPreviewSize.width / measuredPreviewSize.height))
+    }
+    #endif
 
     private func previewCanvas(size: CGSize, chrome: PreviewChrome) -> some View {
         let scale = min(size.width / Self.referenceWidth, size.height / 220, 1.1)

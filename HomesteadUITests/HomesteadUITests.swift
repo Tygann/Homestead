@@ -69,16 +69,23 @@ final class HomesteadUITests: XCTestCase {
                 app.swipeUp()
             }
             XCTAssertTrue(wallpaper.isHittable)
-            let window = app.windows.firstMatch.frame
-            XCTAssertGreaterThan(wallpaper.frame.height, 0)
-            XCTAssertGreaterThan(window.height, 0)
-            XCTAssertEqual(wallpaper.frame.width / wallpaper.frame.height,
-                           window.width / window.height, accuracy: 0.05)
-
             let wallpaperScreenshot = XCTAttachment(screenshot: app.screenshot())
             wallpaperScreenshot.name = "Homestead window-shaped wallpaper preview - \(appearance)"
             wallpaperScreenshot.lifetime = .keepAlways
             add(wallpaperScreenshot)
+
+            // The accessibility element includes its decoration. Measure the actual
+            // laid-out canvas SwiftUI gives the wallpaper before adding the shadow.
+            let exposesCanvasSize = XCTNSPredicateExpectation(
+                predicate: NSPredicate(format: "value BEGINSWITH %@", "canvas-ratio:"),
+                object: wallpaper
+            )
+            XCTAssertEqual(XCTWaiter.wait(for: [exposesCanvasSize], timeout: 5), .completed)
+            let encodedRatio = (wallpaper.value as? String) ?? ""
+            let canvasRatio = Double(encodedRatio.dropFirst("canvas-ratio:".count)) ?? 0
+            let window = app.windows.firstMatch.frame
+            XCTAssertGreaterThan(window.height, 0)
+            XCTAssertEqual(canvasRatio, Double(window.width / window.height), accuracy: 0.01)
             app.terminate()
         }
     }
