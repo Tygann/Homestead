@@ -2,3 +2,5 @@
 • Tap the native X with the search field empty, then repeat after typing. The keyboard should close, Browse should stay selected, and the device list should settle without jumping down and back up.
 • On iPhone Duo, verify the Settings avatar sits above the Dashboard menu and still opens Settings.
 • On iPhone Duo, switch to Areas and verify Settings stays on the side toolbar.
+• In Appearance and Dashboard Settings, the wallpaper preview follows your window shape. On Duo, compare the crop and tab placement when folded and unfolded in both orientations.
+• Account uses the same rounded row badges as Settings. The account photo, connection status, and server controls are unchanged.
