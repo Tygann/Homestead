@@ -299,9 +299,8 @@ private struct SettingsSyncIncludedRow: View {
             }
             .padding(.vertical, AppSpacing.xSmall)
         } icon: {
-            Image(systemName: systemImage)
-                .foregroundStyle(Color.accentColor)
-                .frame(width: 28)
+            SettingsRowIcon(systemImage: systemImage, tint: .blue)
+                .accessibilityHidden(true)
         }
     }
 }
