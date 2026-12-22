@@ -31,7 +31,10 @@ launches and cleans up only its own disposable simulator. The proof is the succe
 ## Xcode Cloud configuration
 
 Create a new manual **Homestead Marketing Capture (Private)** workflow, not a release workflow.
-Use the **Homestead Marketing Capture** test-only scheme, Debug test action, Xcode/iOS 27.3,
+Use the **Homestead** scheme on this isolated branch only: Apple indexes that existing
+name, and its branch-local scheme runs the same sole capture test as **Homestead Marketing
+Capture** with archiving disabled. Do not merge this branch-local scheme override into main.
+Use Debug test action, Xcode/iOS 27.3,
 one exact destination per action, no automatic start, archive, distribution, post-actions, or
 public artifact upload. Set `HOMESTEAD_MARKETING_CAPTURE=1` and optionally set
 `HOMESTEAD_MARKETING_APPEARANCE=dark` (or `light`; omit for both). Set

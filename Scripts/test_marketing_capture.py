@@ -6,6 +6,7 @@ import struct
 import subprocess
 import tempfile
 import unittest
+import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[1]
 HOOK = ROOT / "ci_scripts" / "ci_pre_xcodebuild.sh"
@@ -15,6 +16,23 @@ SPEC.loader.exec_module(capture)
 
 
 class MarketingCaptureContracts(unittest.TestCase):
+    def test_cloud_recognized_scheme_selects_only_capture_without_archiving(self):
+        directory = ROOT / "Homestead.xcodeproj" / "xcshareddata" / "xcschemes"
+        cloud = ET.parse(directory / "Homestead.xcscheme").getroot()
+        native = ET.parse(directory / "Homestead Marketing Capture.xcscheme").getroot()
+        def selection(scheme):
+            targets = scheme.findall("./TestAction/Testables/TestableReference")
+            return [(target.find("BuildableReference").get("BlueprintName"),
+                     [test.get("Identifier") for test in target.findall("./SelectedTests/Test")])
+                    for target in targets]
+        self.assertEqual(selection(cloud), selection(native))
+        self.assertEqual(selection(cloud), [
+            ("HomesteadUITests", ["MarketingCaptureTests/testCaptureFictionalListing()"])
+        ])
+        self.assertTrue(all(entry.get("buildForArchiving") == "NO"
+                            for entry in cloud.findall("./BuildAction/BuildActionEntries/BuildActionEntry")))
+        self.assertIsNone(cloud.find("ArchiveAction"))
+
     def test_approved_profile_scene_coverage(self):
         five = set(capture.SCENES)
         self.assertEqual(len(five), 5)
