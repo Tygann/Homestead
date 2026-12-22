@@ -12,6 +12,11 @@ extension EnvironmentValues {
     }
 }
 
+enum HomesteadWallpaperTone {
+    static func shade(for scheme: ColorScheme) -> Double { scheme == .dark ? 0.22 : 0.06 }
+    static func tint(for scheme: ColorScheme) -> Double { scheme == .dark ? 0.04 : 0.18 }
+}
+
 struct HomesteadWallpaperBackground: View {
     @Environment(HomesteadAppearanceSettings.self) private var appearanceSettings
     @Environment(\.colorScheme) private var colorScheme
@@ -35,11 +40,11 @@ struct HomesteadWallpaperBackground: View {
                 .ignoresSafeArea()
 
                 Color.black
-                    .opacity(colorScheme == .dark ? 0.22 : 0.06)
+                    .opacity(HomesteadWallpaperTone.shade(for: colorScheme))
                     .ignoresSafeArea()
 
                 Color(.systemGroupedBackground)
-                    .opacity(colorScheme == .dark ? 0.04 : 0.18)
+                    .opacity(HomesteadWallpaperTone.tint(for: colorScheme))
                     .ignoresSafeArea()
             }
         }

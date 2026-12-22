@@ -84,7 +84,8 @@ struct HomeAssistantSettingsView: View {
                 SettingsServerAddressRow(
                     title: "Server",
                     value: serverName,
-                    systemImage: "server.rack"
+                    systemImage: "server.rack",
+                    tint: .indigo
                 )
             }
         }
@@ -98,7 +99,8 @@ struct HomeAssistantSettingsView: View {
                 SettingsServerAddressRow(
                     title: "Name",
                     value: serverName,
-                    systemImage: "house"
+                    systemImage: "house",
+                    tint: .indigo
                 )
             }
 
@@ -108,7 +110,8 @@ struct HomeAssistantSettingsView: View {
                 SettingsServerAddressRow(
                     title: "Internal URL",
                     value: configuredValue(connectionSettings.internalURL),
-                    systemImage: "wifi.router"
+                    systemImage: "wifi.router",
+                    tint: .blue
                 )
             }
 
@@ -118,14 +121,16 @@ struct HomeAssistantSettingsView: View {
                 SettingsServerAddressRow(
                     title: "External URL",
                     value: configuredValue(connectionSettings.displayedExternalURL),
-                    systemImage: "globe"
+                    systemImage: "globe",
+                    tint: .blue
                 )
             }
 
             SettingsServerAddressRow(
                 title: "Active Connection",
                 value: activeConnectionValue,
-                systemImage: "arrow.triangle.branch"
+                systemImage: "arrow.triangle.branch",
+                tint: .teal
             )
         }
     }
@@ -135,22 +140,26 @@ struct HomeAssistantSettingsView: View {
             SettingsServerAddressRow(
                 title: "Installation",
                 value: homeAssistantService.serverEnvironment?.installationMethod.title ?? "Not available",
-                systemImage: "shippingbox"
+                systemImage: "shippingbox",
+                tint: .indigo
             )
             SettingsServerAddressRow(
                 title: "Core",
                 value: configValue(homeAssistantService.serverEnvironment?.coreVersion),
-                systemImage: "cpu"
+                systemImage: "cpu",
+                tint: .indigo
             )
             SettingsServerAddressRow(
                 title: "Supervisor",
                 value: configValue(homeAssistantService.serverEnvironment?.supervisorVersion),
-                systemImage: "gearshape"
+                systemImage: "gearshape",
+                tint: .indigo
             )
             SettingsServerAddressRow(
                 title: "OS",
                 value: configValue(homeAssistantService.serverEnvironment?.operatingSystemVersion),
-                systemImage: "desktopcomputer"
+                systemImage: "desktopcomputer",
+                tint: .indigo
             )
         }
     }
@@ -636,9 +645,10 @@ private struct SettingsServerAddressRow: View {
     let title: String
     let value: String
     let systemImage: String
+    let tint: Color
 
     var body: some View {
-        Label {
+        SettingsNavigationRowLabel(systemImage: systemImage, tint: tint) {
             HStack(alignment: .firstTextBaseline) {
                 Text(title)
                     .foregroundStyle(.primary)
@@ -652,10 +662,6 @@ private struct SettingsServerAddressRow: View {
                     .truncationMode(.middle)
             }
             .padding(.vertical, AppSpacing.xSmall)
-        } icon: {
-            Image(systemName: systemImage)
-                .foregroundStyle(Color.accentColor)
-                .frame(width: 28)
         }
     }
 }

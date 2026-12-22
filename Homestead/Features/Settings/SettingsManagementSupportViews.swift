@@ -1,7 +1,7 @@
 import SwiftUI
 import UIKit
 
-private struct SettingsRowIcon: View {
+struct SettingsRowIcon: View {
     let systemImage: String
     let tint: Color
 
