@@ -30,16 +30,29 @@ launches and cleans up only its own disposable simulator. The proof is the succe
 
 ## Xcode Cloud configuration
 
-Create a new manual **Homestead Marketing Capture (Private)** workflow, not a release workflow.
+Use these four fixed manual test-only workflows, not a release workflow.
 Use the **Homestead** scheme on this isolated branch only: Apple indexes that existing
 name, and its branch-local scheme runs the same sole capture test as **Homestead Marketing
 Capture** with archiving disabled. Do not merge this branch-local scheme override into main.
-Use Debug test action, Xcode/iOS 27.3,
-one exact destination per action, no automatic start, archive, distribution, post-actions, or
-public artifact upload. Set `HOMESTEAD_MARKETING_CAPTURE=1` and optionally set
-`HOMESTEAD_MARKETING_APPEARANCE=dark` (or `light`; omit for both). Set
-`HOMESTEAD_MARKETING_PROFILE` to the exact input above for Duo runs. A Duo posture gets its own
-manual run. The pre-test hook is inactive for every other workflow and action.
+Use a Debug test action, Xcode/iOS 27.3, one exact destination per workflow, and
+no automatic start, archive, distribution, post-actions, or public artifact upload. Set
+`HOMESTEAD_MARKETING_CAPTURE=1` in each workflow, and pin the exact profile and appearance:
+
+| Workflow name | `HOMESTEAD_MARKETING_PROFILE` | `HOMESTEAD_MARKETING_APPEARANCE` |
+| --- | --- | --- |
+| Marketing Matrix iPhone (Private) | `iphone-18-pro` | Omit (both) |
+| Marketing Matrix iPad (Private) | `ipad-13-m5` | `dark` |
+| Marketing Matrix Duo Folded (Private) | `duo-outer` | `dark` |
+| Marketing Matrix Duo Unfolded (Private) | `duo-inner` | `dark` |
+
+Do not set the iPhone appearance to the literal `both`; the XCTest runner requires
+the variable to be absent when both appearances are requested. The pre-test hook
+is inactive for every other workflow and action, and additionally requires
+Xcode Cloud's `CI=TRUE` and exact `CI_BRANCH=arc/homestead-marketing-capture`.
+It rejects any branch, name/profile, simulator, runtime, or appearance mismatch
+before launching the native bridge.
+The local contract suite exercises that guard with the hook's `--validate-only`
+argument (no simulator process starts).
 
 Download the exact private action's `.xcresult` and retrieve its tested commit and build UUID
 from App Store Connect before importing it. Review the actual attachment; a successful build

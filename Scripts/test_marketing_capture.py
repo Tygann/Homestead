@@ -52,18 +52,92 @@ class MarketingCaptureContracts(unittest.TestCase):
         with self.assertRaises(ValueError):
             capture.verify_device(inventory, "another", "ipad-13-m5")
 
-    def test_ignores_ineligible_workflow_even_if_capture_flag_is_set(self):
-        for action, workflow, flag in (
-            ("archive", "Homestead Marketing Capture (Private)", "1"),
-            ("test-without-building", "TestFlight", "1"),
-            ("test-without-building", "Homestead Marketing Capture (Private)", "0"),
+    # The pre-test hook is also the runtime gate: Apple only starts the
+    # native bridge on one intentionally configured device and appearance.
+    MATRIX = (
+        ("Marketing Matrix iPhone (Private)", "iphone-18-pro", "iPhone 18 Pro", None, "both"),
+        ("Marketing Matrix iPad (Private)", "ipad-13-m5", "iPad Pro 13-inch (M5)", "dark", "dark"),
+        ("Marketing Matrix Duo Folded (Private)", "duo-outer", "iPhone Duo", "dark", "dark"),
+        ("Marketing Matrix Duo Unfolded (Private)", "duo-inner", "iPhone Duo", "dark", "dark"),
+    )
+
+    def run_hook(self, workflow, profile, device, appearance, **changes):
+        env = {
+            "PATH": "", "CI_XCODEBUILD_ACTION": "test-without-building",
+            "CI": "TRUE", "CI_BRANCH": "arc/homestead-marketing-capture",
+            "CI_WORKFLOW": workflow, "HOMESTEAD_MARKETING_CAPTURE": "1",
+            "CI_TEST_DESTINATION_RUNTIME": "iOS 27.3",
+            "CI_TEST_DESTINATION_UDID": "B6C51E80-FC7B-470A-BD38-A4E8817E9A66",
+            "CI_TEST_DESTINATION_DEVICE_TYPE": device,
+            "HOMESTEAD_MARKETING_PROFILE": profile,
+        }
+        if appearance is not None:
+            env["HOMESTEAD_MARKETING_APPEARANCE"] = appearance
+        for key, value in changes.items():
+            if value is None:
+                env.pop(key, None)
+            else:
+                env[key] = value
+        # Validate the actual hook without spawning a simulator bridge.
+        return subprocess.run(["/bin/bash", str(HOOK), "--validate-only"],
+                              env=env, capture_output=True)
+
+    def test_fixed_matrix_accepts_only_intended_destination_and_appearance(self):
+        for workflow, profile, device, appearance, resolved_appearance in self.MATRIX:
+            with self.subTest(workflow=workflow):
+                result = self.run_hook(workflow, profile, device, appearance)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stdout.decode(), f"{profile} {resolved_appearance}\n")
+                self.assertEqual(result.stderr, b"")
+
+    def test_ipad_accepted_memory_variant_device_names(self):
+        workflow, profile, device, appearance, resolved_appearance = self.MATRIX[1]
+        for variant in ("(12GB)", "(16GB)"):
+            result = self.run_hook(workflow, profile, f"{device} {variant}", appearance)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(result.stdout.decode(), f"{profile} {resolved_appearance}\n")
+
+    def test_matrix_rejects_misconfigured_native_inputs(self):
+        for workflow, profile, device, appearance, _ in self.MATRIX:
+            for overrides in (
+                {"CI": None},
+                {"CI": "true"},
+                {"CI": "FALSE"},
+                {"CI_BRANCH": None},
+                {"CI_BRANCH": "main"},
+                {"CI_BRANCH": "arc/homestead-marketing-capture-copy"},
+                {"CI_BRANCH": "refs/heads/arc/homestead-marketing-capture"},
+                {"HOMESTEAD_MARKETING_PROFILE": None},
+                {"HOMESTEAD_MARKETING_PROFILE": "duo-inner" if profile == "duo-outer" else "duo-outer"},
+                {"CI_TEST_DESTINATION_DEVICE_TYPE": "iPad Pro 13-inch (M5)" if device == "iPhone Duo" else "iPhone Duo"},
+                {"CI_TEST_DESTINATION_RUNTIME": "iOS 27.2"},
+                {"CI_TEST_DESTINATION_UDID": None},
+                {"CI_TEST_DESTINATION_UDID": "arbitrary"},
+                {"HOMESTEAD_MARKETING_APPEARANCE": "light"},
+                {"HOMESTEAD_MARKETING_APPEARANCE": "both"},
+                {"HOMESTEAD_MARKETING_APPEARANCE": "dark" if appearance is None else None},
+                {"HOMESTEAD_MARKETING_APPEARANCE": ""},
+            ):
+                with self.subTest(workflow=workflow, overrides=overrides):
+                    result = self.run_hook(workflow, profile, device, appearance, **overrides)
+                    self.assertEqual(result.returncode, 65, result.stderr)
+                    self.assertEqual(result.stdout, b"")
+
+    def test_ignores_ineligible_workflows_even_if_capture_flag_is_set(self):
+        workflow, profile, device, appearance, _ = self.MATRIX[0]
+        for name, overrides in (
+            (workflow, {"CI_XCODEBUILD_ACTION": "archive", "CI_BRANCH": "main"}),
+            (workflow, {"CI_XCODEBUILD_ACTION": "build-for-testing", "CI": None}),
+            ("TestFlight", {}),
+            ("Homestead Marketing Capture (Private)", {}),
+            (workflow + " Copy", {}),
+            (workflow, {"HOMESTEAD_MARKETING_CAPTURE": "0"}),
+            (workflow, {"HOMESTEAD_MARKETING_CAPTURE": None}),
         ):
-            with self.subTest(action=action, workflow=workflow, flag=flag):
-                result = subprocess.run(["/bin/bash", str(HOOK)], env={
-                    "PATH": "", "CI_XCODEBUILD_ACTION": action,
-                    "CI_WORKFLOW": workflow, "HOMESTEAD_MARKETING_CAPTURE": flag,
-                }, capture_output=True)
+            with self.subTest(name=name, overrides=overrides):
+                result = self.run_hook(name, profile, device, appearance, **overrides)
                 self.assertEqual(result.returncode, 0)
+                self.assertEqual(result.stdout, b"")
                 self.assertEqual(result.stderr, b"")
 
     def test_cloud_export_cannot_be_labeled_without_apple_run_id(self):
