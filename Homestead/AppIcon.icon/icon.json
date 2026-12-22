@@ -1,16 +1,6 @@
 {
   "fill" : {
-    "automatic-gradient" : "srgb:0.00000,0.40167,0.73599,1.00000",
-    "orientation" : {
-      "start" : {
-        "x" : 0.5,
-        "y" : 0
-      },
-      "stop" : {
-        "x" : 0.5,
-        "y" : 0.7
-      }
-    }
+    "automatic-gradient" : "display-p3:0.00000,0.53333,1.00000,1.00000"
   },
   "groups" : [
     {
