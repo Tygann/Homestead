@@ -1,16 +1,8 @@
 import SwiftUI
 // MARK: - Home Assistant Avatar View
 struct HomeAssistantAvatarView: View {
-    @Environment(HAConnectionSettings.self) private var connectionSettings
-    @Environment(HomeAssistantService.self) private var homeAssistantService
-
     var body: some View {
-        HomeAssistantAsyncImage(
-            id: taskID,
-            request: {
-                await homeAssistantService.homeAssistantProfileImageRequest(settings: connectionSettings)
-            }
-        ) { image in
+        HomeAssistantAvatarContent { image in
             if let image {
                 image
                     .resizable()
@@ -24,6 +16,23 @@ struct HomeAssistantAvatarView: View {
         }
         .clipShape(Circle())
     }
+}
+
+struct HomeAssistantAvatarContent<Content: View>: View {
+    @Environment(HAConnectionSettings.self) private var connectionSettings
+    @Environment(HomeAssistantService.self) private var homeAssistantService
+
+    @ViewBuilder let content: (Image?) -> Content
+
+    var body: some View {
+        HomeAssistantAsyncImage(
+            id: taskID,
+            request: {
+                await homeAssistantService.homeAssistantProfileImageRequest(settings: connectionSettings)
+            },
+            content: content
+        )
+    }
 
     private var taskID: String {
         [
@@ -32,7 +41,6 @@ struct HomeAssistantAvatarView: View {
             homeAssistantService.currentUserEntityPicturePath ?? "none"
         ].joined(separator: "|")
     }
-
 }
 
 // MARK: - Settings Status Chip

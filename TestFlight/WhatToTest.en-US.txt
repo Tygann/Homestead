@@ -2,3 +2,5 @@
 • Tap the native X with the search field empty, then repeat after typing. The keyboard should close, Browse should stay selected, and the device list should settle without jumping down and back up.
 • On iPhone Duo, verify the Settings avatar sits above the Dashboard menu and still opens Settings.
 • On iPhone Duo, switch to Areas and verify Settings stays on the side toolbar.
+
+• Check that the Settings button shows the native glass person icon when you have no profile photo, and still opens Settings.
