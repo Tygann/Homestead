@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Scheme LastUpgradeVersion="2700" version="1.7">
+   <BuildAction parallelizeBuildables="YES" buildImplicitDependencies="YES" buildArchitectures="Automatic">
+      <BuildActionEntries>
+         <BuildActionEntry buildForTesting="YES" buildForRunning="NO" buildForProfiling="NO" buildForArchiving="NO" buildForAnalyzing="NO">
+            <BuildableReference BuildableIdentifier="primary" BlueprintIdentifier="2FE2DD582FBDFE42009A0E06" BuildableName="Homestead.app" BlueprintName="Homestead" ReferencedContainer="container:Homestead.xcodeproj"/>
+         </BuildActionEntry>
+      </BuildActionEntries>
+   </BuildAction>
+   <TestAction buildConfiguration="Debug" selectedDebuggerIdentifier="Xcode.DebuggerFoundation.Debugger.LLDB" selectedLauncherIdentifier="Xcode.DebuggerFoundation.Launcher.LLDB" shouldUseLaunchSchemeArgsEnv="NO" shouldAutocreateTestPlan="YES">
+      <Testables>
+         <TestableReference skipped="NO" parallelizable="NO">
+            <BuildableReference BuildableIdentifier="primary" BlueprintIdentifier="2FE2DD712FBDFE43009A0E06" BuildableName="HomesteadUITests.xctest" BlueprintName="HomesteadUITests" ReferencedContainer="container:Homestead.xcodeproj"/>
+            <SelectedTests>
+               <Test Identifier="MarketingCaptureTests/testCaptureFictionalListing()"/>
+            </SelectedTests>
+         </TestableReference>
+      </Testables>
+   </TestAction>
+</Scheme>

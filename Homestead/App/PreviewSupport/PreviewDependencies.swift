@@ -20,6 +20,9 @@ struct PreviewDependencies {
     }
 
     static var dashboardPagingSample: PreviewDependencies {
+        if ["app-store", "app-store-areas", "app-store-history"].contains(RuntimeEnvironment.dashboardCardReferenceState) {
+            return appStoreDashboardSample
+        }
         let dependencies = dashboardSample(pageCount: 3)
         if RuntimeEnvironment.dashboardCardReferenceState == "resize" {
             let contacts = (1...40).map { index in
@@ -133,6 +136,114 @@ struct PreviewDependencies {
             _ = dependencies.dashboardConfiguration.add(source: .summary(.security), presentation: .chip)
         }
         return dependencies
+    }
+
+    private static var appStoreDashboardSample: PreviewDependencies {
+        let isHistory = RuntimeEnvironment.dashboardCardReferenceState == "app-store-history"
+        let dependencies = makeSample(
+            entityOverrides: [
+                HAEntityDTO(entityID: "climate.downstairs", state: "heat_cool", attributes: [
+                    "friendly_name": .string("Thermostat"), "current_temperature": .number(72),
+                    "supported_features": .number(2),
+                    "target_temp_low": .number(68), "target_temp_high": .number(74),
+                    "temperature_unit": .string("°F"), "min_temp": .number(50),
+                    "max_temp": .number(90), "target_temp_step": .number(1),
+                    "hvac_modes": .array([.string("off"), .string("heat"), .string("cool"), .string("heat_cool")])
+                ]),
+                HAEntityDTO(entityID: "alarm_control_panel.home", state: "disarmed", attributes: [
+                    "friendly_name": .string("Home Alarm"), "supported_features": .number(55),
+                    "code_arm_required": .bool(false)
+                ]),
+                HAEntityDTO(entityID: "light.living_room_lamps", state: "on", attributes: [
+                    "friendly_name": .string("Office Light"), "brightness": .number(135),
+                    "supported_color_modes": .array([.string("brightness")]), "color_mode": .string("brightness")
+                ]),
+                HAEntityDTO(entityID: "sensor.living_room_humidity", state: "52", attributes: [
+                    "friendly_name": .string("Humidity"), "device_class": .string("humidity"),
+                    "unit_of_measurement": .string("%")
+                ]),
+                HAEntityDTO(entityID: "sensor.preview_living_room_temperature", state: "72.7", attributes: [
+                    "friendly_name": .string("Living Room Temperature"), "device_class": .string("temperature"),
+                    "unit_of_measurement": .string("°F"), "display_precision": .number(1)
+                ]),
+                HAEntityDTO(entityID: "binary_sensor.preview_garage_entry", state: "off", attributes: [
+                    "friendly_name": .string("Garage Entry"), "device_class": .string("door")
+                ]),
+                HAEntityDTO(entityID: "binary_sensor.preview_entryway", state: "off", attributes: [
+                    "friendly_name": .string("Entryway"), "device_class": .string("motion")
+                ]),
+                HAEntityDTO(entityID: "binary_sensor.preview_garage", state: "off", attributes: [
+                    "friendly_name": .string("Garage"), "device_class": .string("motion")
+                ]),
+                HAEntityDTO(entityID: "binary_sensor.preview_driveway", state: "on", attributes: [
+                    "friendly_name": .string("Driveway"), "device_class": .string("motion")
+                ])
+            ].filter { isHistory || $0.entityID != "sensor.preview_living_room_temperature" },
+            serviceRegistry: HAServiceRegistry(domains: [
+                "climate": ["set_temperature"],
+                "lock": ["lock", "unlock"],
+                "light": ["turn_on", "turn_off"],
+                "alarm_control_panel": ["alarm_disarm", "alarm_arm_home", "alarm_arm_away"]
+            ].mapValues { services in
+                Dictionary(uniqueKeysWithValues: services.map { ($0, HAServiceDescription()) })
+            }),
+            httpClient: PreviewEntityDetailHTTPClient(state: .loaded)
+        )
+        if RuntimeEnvironment.dashboardCardReferenceState == "app-store-areas" {
+            applyAppStoreAreas(to: dependencies)
+        }
+        let dashboard = dependencies.dashboardConfiguration
+        for item in dashboard.items { dashboard.removeItem(id: item.id) }
+        for summary: DashboardSummaryKind in [.climate, .lights, .security, .media] {
+            _ = dashboard.add(source: .summary(summary), presentation: .chip)
+        }
+        let cards: [(String, DashboardCardConfiguration)] = [
+            ("climate.downstairs", .control(layout: .row)),
+            ("alarm_control_panel.home", .alarm(layout: .row)),
+            ("lock.front_door", .control(layout: .square)),
+            ("light.living_room_lamps", .control(layout: .square)),
+            ("sensor.living_room_humidity", .circularGauge(layout: .square)),
+            (isHistory ? "sensor.preview_living_room_temperature" : "sensor.living_room_humidity", .chart(layout: .square)),
+            ("binary_sensor.preview_garage_entry", .status(layout: .mini)),
+            ("binary_sensor.preview_entryway", .status(layout: .mini)),
+            ("binary_sensor.preview_garage", .status(layout: .mini)),
+            ("binary_sensor.preview_driveway", .status(layout: .mini))
+        ]
+        for (entity, card) in cards {
+            let id = dashboard.add(source: .entity(entity), presentation: .card(card))
+            if case .circularGauge = card, let id {
+                dashboard.renameDisplayItem(id: id, displayNameOverride: "Living Room Humidity")
+                dashboard.setGaugeZoneConfiguration(
+                    GaugeZoneConfiguration(lowerBound: 0, upperBound: 100, boundaries: [28, 39, 63, 75],
+                                           colors: [.red, .orange, .green, .orange, .red]), forItemID: id
+                )
+            }
+        }
+        return dependencies
+    }
+
+    private static func applyAppStoreAreas(to dependencies: PreviewDependencies) {
+        let rooms: [(String, String, String, String, [String])] = [
+            ("kids-room", "Kids’ Room", "mdi:teddy-bear", "upstairs", ["light.bedroom"]),
+            ("landing", "Landing", "mdi:stairs", "upstairs", ["sensor.hallway_temperature"]),
+            ("office", "Office", "mdi:desk", "upstairs", ["light.living_room_lamps"]),
+            ("primary", "Primary Bedroom", "mdi:bed-king", "upstairs", ["fan.bedroom", "cover.primary_shades"]),
+            ("living", "Living Room", "mdi:sofa", "downstairs", ["media_player.living_room", "sensor.living_room_humidity"]),
+            ("dining", "Dining Room", "mdi:table-chair", "downstairs", ["light.kitchen_pendants"]),
+            ("entry", "Entryway", "mdi:door", "downstairs", ["lock.front_door", "binary_sensor.preview_entryway"]),
+            ("garage", "Garage", "mdi:garage", "downstairs", ["binary_sensor.preview_garage", "binary_sensor.preview_garage_entry"])
+        ]
+        let mapping = Dictionary(uniqueKeysWithValues: rooms.flatMap { room in room.4.map { ($0, room.0) } })
+        dependencies.stateStore.applyRegistryMetadata(
+            entities: dependencies.stateStore.allEntityBoxes().map { entity in
+                HAEntityRegistryDisplayDTO(entityID: entity.entityID, deviceID: nil, areaID: mapping[entity.entityID],
+                                           originalName: entity.homeEntity.displayName)
+            },
+            devices: [],
+            areas: rooms.map { HAAreaRegistryDTO(id: $0.0, name: $0.1, icon: $0.2, floorID: $0.3) },
+            floors: [HAFloorRegistryDTO(id: "upstairs", name: "Upstairs", level: 2),
+                     HAFloorRegistryDTO(id: "downstairs", name: "Downstairs", level: 1)]
+        )
     }
 
     static func dashboardSample(
@@ -325,6 +436,7 @@ struct PreviewDependencies {
         connectionStatus: HAConnectionStatus = .connected,
         serviceFeedback: HAServiceFeedback? = nil,
         pendingCommand: HAEntityPendingCommand? = nil,
+        serviceRegistry: HAServiceRegistry? = nil,
         httpClient: (any HAHTTPClientProtocol)? = nil
     ) -> PreviewDependencies {
         let previewDefaults = UserDefaults.samplePreview
@@ -344,13 +456,17 @@ struct PreviewDependencies {
         let iCloudSyncService = HomesteadICloudSyncService(defaults: previewDefaults)
         _ = dashboardConfiguration.applySuggestedSetup(using: stateStore.dashboardSuggestionCandidates())
 
+        // Marketing capture is a Debug preview, not a live Home Assistant session.
+        let fixtureURL = ProcessInfo.processInfo.arguments.contains("--marketing-capture-fictional")
+            ? "https://homestead-capture.invalid"
+            : "http://homeassistant.local:8123"
         let credential = PreviewCredentialProvider.sampleCredential(
-            baseURL: "http://homeassistant.local:8123",
+            baseURL: fixtureURL,
             accessToken: "preview-token"
         )
         let tokenStore = InMemoryHAOAuthTokenStore(credential: credential)
         let settings = HAConnectionSettings(
-            baseURL: "http://homeassistant.local:8123",
+            baseURL: fixtureURL,
             defaults: previewDefaults,
             tokenStore: tokenStore
         )
@@ -370,7 +486,7 @@ struct PreviewDependencies {
             connectionStatus: connectionStatus,
             dataFreshness: dataFreshness,
             serviceFeedback: serviceFeedback,
-            serviceRegistry: PreviewData.controlServices,
+            serviceRegistry: serviceRegistry ?? PreviewData.controlServices,
             authState: .signedIn(HAAuthSessionSummary(credential: credential)),
             httpClient: httpClient,
             mobileAppRegistrationStore: InMemoryHAMobileAppRegistrationStore(),
@@ -595,9 +711,16 @@ private actor PreviewEntityDetailHTTPClient: HAHTTPClientProtocol {
         case .person, .deviceTracker:
             states = ["not_home", "home"]
         case .sensor, .number:
-            states = ["sensor.living_room_temperature", "sensor.hallway_temperature"].contains(request.entityID)
-                ? ["72.2", "71.6", "72.8", "73.4", "72.9", "73.4"]
-                : ["12", "18", "15"]
+            if request.entityID == "sensor.preview_living_room_temperature" {
+                states = ["69.4", "70.1", "69.0", "69.8", "68.4", "68.8", "69.5", "70.5", "72.5", "72.4", "72.7"]
+            } else if RuntimeEnvironment.dashboardCardReferenceState == "app-store",
+                      request.entityID == "sensor.living_room_humidity" {
+                states = ["51", "46", "49", "54", "49", "51", "58", "55", "48", "50", "52"]
+            } else {
+                states = ["sensor.living_room_temperature", "sensor.hallway_temperature"].contains(request.entityID)
+                    ? ["72.2", "71.6", "72.8", "73.4", "72.9", "73.4"]
+                    : ["12", "18", "15"]
+            }
         default:
             states = ["off", "on"]
         }
