@@ -49,6 +49,31 @@ final class HomesteadUITests: XCTestCase {
     }
 
     @MainActor
+    func testDashboardToolbarSettingsFallback() {
+        let app = XCUIApplication()
+        for appearance in ["light", "dark"] {
+            app.launchArguments = [
+                "--preview-screen", "home",
+                "--preview-card-state", "resize",
+                "--preview-appearance", appearance
+            ]
+            app.launch()
+
+            let settings = app.buttons["Settings"]
+            XCTAssertTrue(settings.waitForExistence(timeout: 15), "The native toolbar button is missing")
+            XCTAssertTrue(settings.isHittable, "The fallback must remain tappable")
+            let screenshot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+            screenshot.name = "Homestead toolbar avatar - \(appearance)"
+            screenshot.lifetime = .keepAlways
+            add(screenshot)
+
+            settings.tap()
+            XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 10))
+            app.terminate()
+        }
+    }
+
+    @MainActor
     func testAppearanceThemePicker() {
         let app = XCUIApplication()
         for appearance in ["light", "dark"] {

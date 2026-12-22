@@ -585,14 +585,35 @@ struct SettingsAccountButton: View {
     @Environment(\.openSettings) private var openSettings
 
     var body: some View {
+        HomeAssistantAvatarContent { image in
+            if let image {
+                settingsButton {
+                    image
+                        .resizable()
+                        .scaledToFit()
+                        .clipShape(Circle())
+                        .frame(width: 44, height: 44)
+                        .padding(-6)
+                }
+                .buttonStyle(.plain)
+            } else {
+                settingsButton {
+                    Image(systemName: "person.crop.circle.fill")
+                        .symbolRenderingMode(.palette)
+                        .foregroundStyle(.primary, .clear)
+                        .scaleEffect(1.5)
+                }
+            }
+        }
+    }
+
+    private func settingsButton<Label: View>(@ViewBuilder label: () -> Label) -> some View {
         Button {
             openSettings()
         } label: {
-            HomeAssistantAvatarView()
-                .frame(width: 44, height: 44)
-                .padding(-6)
+            label()
+                .accessibilityHidden(true)
         }
-        .buttonStyle(.plain)
         .accessibilityLabel("Settings")
     }
 }
