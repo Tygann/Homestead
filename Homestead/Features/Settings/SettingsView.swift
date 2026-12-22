@@ -33,6 +33,7 @@ struct SettingsView: View {
                         tint: accountStatusTint
                     )
                 }
+                .accessibilityIdentifier("settings-account-row")
                 NavigationLink {
                     PeopleSettingsView()
                 } label: {

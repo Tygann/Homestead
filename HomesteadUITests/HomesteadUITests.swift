@@ -33,6 +33,24 @@ final class HomesteadUITests: XCTestCase {
             XCTAssertTrue(root.waitForExistence(timeout: 10))
             root.tap()
 
+            let account = app.descendants(matching: .any)
+                .matching(identifier: "settings-account-row").firstMatch
+            XCTAssertTrue(account.waitForExistence(timeout: 10))
+            account.tap()
+            let accountBar = app.navigationBars["Account"]
+            XCTAssertTrue(accountBar.waitForExistence(timeout: 10))
+            XCTAssertTrue(app.staticTexts["Internal URL"].exists)
+            XCTAssertTrue(app.staticTexts["External URL"].exists)
+            XCTAssertTrue(app.staticTexts["Active Connection"].exists)
+            let accountScreenshot = XCTAttachment(screenshot: app.screenshot())
+            accountScreenshot.name = "Homestead Account badges - \(appearance)"
+            accountScreenshot.lifetime = .keepAlways
+            add(accountScreenshot)
+
+            let back = accountBar.buttons.firstMatch
+            XCTAssertTrue(back.exists)
+            back.tap()
+
             let notifications = app.staticTexts["Notifications"]
             for _ in 0..<5 {
                 if notifications.isHittable { break }
@@ -44,6 +62,32 @@ final class HomesteadUITests: XCTestCase {
             screenshot.name = "Homestead Settings - \(appearance)"
             screenshot.lifetime = .keepAlways
             add(screenshot)
+
+            for (screen, labels) in [
+                ("Privacy & Permissions", ["Local Network", "Location"]),
+                ("iCloud", ["Servers", "Dashboards", "Safety", "Appearance"])
+            ] {
+                let row = app.staticTexts[screen]
+                for _ in 0..<6 {
+                    if row.isHittable { break }
+                    app.swipeUp()
+                }
+                XCTAssertTrue(row.isHittable)
+                row.tap()
+                let bar = app.navigationBars[screen]
+                XCTAssertTrue(bar.waitForExistence(timeout: 10))
+                for label in labels {
+                    XCTAssertTrue(app.staticTexts[label].exists)
+                }
+                if screen == "iCloud" {
+                    XCTAssertTrue(app.switches["iCloud Sync"].exists)
+                }
+                let detailScreenshot = XCTAttachment(screenshot: app.screenshot())
+                detailScreenshot.name = "Homestead \(screen) badges - \(appearance)"
+                detailScreenshot.lifetime = .keepAlways
+                add(detailScreenshot)
+                bar.buttons.firstMatch.tap()
+            }
             app.terminate()
         }
     }
@@ -87,6 +131,30 @@ final class HomesteadUITests: XCTestCase {
             screenshot.name = "Homestead Theme picker - \(appearance)"
             screenshot.lifetime = .keepAlways
             add(screenshot)
+            let wallpaper = app.descendants(matching: .any)
+                .matching(identifier: "settings-dashboard-wallpaper-preview").firstMatch
+            for _ in 0..<4 {
+                if wallpaper.isHittable { break }
+                app.swipeUp()
+            }
+            XCTAssertTrue(wallpaper.isHittable)
+            let wallpaperScreenshot = XCTAttachment(screenshot: app.screenshot())
+            wallpaperScreenshot.name = "Homestead window-shaped wallpaper preview - \(appearance)"
+            wallpaperScreenshot.lifetime = .keepAlways
+            add(wallpaperScreenshot)
+
+            // The accessibility element includes its decoration. Measure the actual
+            // laid-out canvas SwiftUI gives the wallpaper before adding the shadow.
+            let exposesCanvasSize = XCTNSPredicateExpectation(
+                predicate: NSPredicate(format: "value BEGINSWITH %@", "canvas-ratio:"),
+                object: wallpaper
+            )
+            XCTAssertEqual(XCTWaiter.wait(for: [exposesCanvasSize], timeout: 5), .completed)
+            let encodedRatio = (wallpaper.value as? String) ?? ""
+            let canvasRatio = Double(encodedRatio.dropFirst("canvas-ratio:".count)) ?? 0
+            let window = app.windows.firstMatch.frame
+            XCTAssertGreaterThan(window.height, 0)
+            XCTAssertEqual(canvasRatio, Double(window.width / window.height), accuracy: 0.01)
             app.terminate()
         }
     }

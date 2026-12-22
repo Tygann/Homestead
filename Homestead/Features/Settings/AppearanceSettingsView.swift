@@ -79,7 +79,7 @@ struct AppearanceSettingsView: View {
                 .accessibilityLabel("Use Wallpaper")
 
             VStack(spacing: AppSpacing.medium) {
-                SettingsDashboardPhonePreview(
+                SettingsDashboardPreview(
                     width: 162,
                     items: dashboardConfiguration.selectedDashboard.items,
                     dashboardTitle: dashboardConfiguration.selectedDashboard.resolvedDisplayTitle,
