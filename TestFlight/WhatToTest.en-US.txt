@@ -4,3 +4,4 @@
 • On iPhone Duo, switch to Areas and verify Settings stays on the side toolbar.
 • In Appearance and Dashboard Settings, the wallpaper preview follows your window shape. On Duo, compare the crop and tab placement when folded and unfolded in both orientations.
 • Account uses the same rounded row badges as Settings. The account photo, connection status, and server controls are unchanged.
+• Check that the Settings button shows the native glass person icon when you have no profile photo, and still opens Settings.
