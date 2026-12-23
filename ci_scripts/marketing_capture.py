@@ -122,7 +122,7 @@ def unique_attachment_sources(manifest, root, profile):
     return result
 
 
-def export(profile, result, output, sha, appearance, origin, cloud_build_id):
+def export(profile, result, output, sha, appearance, origin, cloud_build_id, expected_udid=None):
     if not re.fullmatch(r"[0-9a-f]{40}", sha):
         raise ValueError("Provide the exact 40-character tested app source commit")
     if origin == "xcode-cloud-native" and not re.fullmatch(UUID, cloud_build_id or ""):
@@ -131,24 +131,48 @@ def export(profile, result, output, sha, appearance, origin, cloud_build_id):
     summary = json.loads(run("xcresulttool", "get", "test-results", "summary", "--path", str(result), "--format", "json"))
     if summary.get("passedTests") != 1 or summary.get("failedTests") != 0:
         raise ValueError("Expected one successful dedicated screenshot test")
+    if expected_udid is not None:
+        if (origin!="xcode-cloud-native" or not re.fullmatch(UUID,expected_udid) or summary.get("result")!="Passed" or summary.get("skippedTests")!=0):
+            raise ValueError("Expected exact successful Apple result")
     [dst] = summary["devicesAndConfigurations"]
     device = dst["device"]
     reported_model = device["modelName"]
     if reported_model not in {model, *({"iPhone"} if model == "iPhone Duo" else set())} or device["osVersion"] != "27.3":
         raise ValueError(f"Unexpected XCTest device: {reported_model}, {device['osVersion']}")
+    if expected_udid is not None:
+        if (str(device.get("deviceId","")).lower()!=expected_udid.lower() or device.get("architecture")!="arm64" or
+            device.get("platform")!="iOS Simulator" or device.get("osBuildNumber")!="24C64"):
+            raise ValueError("Apple result does not match nominated simulator")
     source = {"kind": origin, "verifiedTest": "MarketingCaptureTests/testCaptureFictionalListing"}
     if cloud_build_id:
         source["appleBuildId"] = cloud_build_id
     if origin == "mac-native":
         verify_device(json.loads(run("simctl", "list", "devices", "--json")), device["deviceId"], profile)
     expected = {(a, s) for a in (("dark", "light") if appearance == "both" else (appearance,)) for s in scenes}
-    if output.exists():
+    if output.exists() or output.is_symlink():
         raise ValueError("Do not overwrite an existing draft")
     with tempfile.TemporaryDirectory(prefix="homestead-capture-export-", dir=output.parent) as stage:
         staging = Path(stage)
         attachments = staging / "attachments"
         run("xcresulttool", "export", "attachments", "--path", str(result), "--output-path", str(attachments))
-        indexed = unique_attachment_sources(json.loads((attachments/"manifest.json").read_text()), attachments, profile)
+        manifest=json.loads((attachments/"manifest.json").read_text())
+        if expected_udid is not None:
+            rows=[row for row in manifest if row.get("testIdentifier")=="MarketingCaptureTests/testCaptureFictionalListing()"]
+            if len(rows)!=1:
+                raise ValueError("Missing exact dedicated XCTest case")
+            used=set()
+            for item in rows[0].get("attachments",[]):
+                name=item.get("suggestedHumanReadableName","")
+                if not name.startswith("homestead-marketing-"):
+                    continue
+                exported=item.get("exportedFileName","")
+                if (not re.fullmatch(r"homestead-marketing-(dark|light)-[a-z]+_.+[.]png",name) or
+                    not re.fullmatch(r"[A-Za-z0-9._-]+\.png",exported) or exported in used or
+                    str(item.get("deviceId","")).lower()!=expected_udid.lower() or item.get("isAssociatedWithFailure") is not False):
+                    raise ValueError("Invalid native device attachment")
+                used.add(exported)
+            manifest=rows
+        indexed = unique_attachment_sources(manifest, attachments, profile)
         if set(indexed) != expected:
             raise ValueError("Result doesn't contain exactly the requested screenshot set")
         draft = staging / "draft"
