@@ -1286,16 +1286,31 @@ final class DashboardConfigurationXCTests: XCTestCase {
         XCTAssertEqual(configuration.items(for: secondID).first?.resolvedTitle, "Renamed")
     }
 
-    func testPhonePreviewMetricsPreserveAspectRatioAtRepresentativeWidths() {
-        for width: CGFloat in [140, 162, 178, 240, 320] {
-            let size = SettingsDashboardPhonePreviewMetrics.size(forWidth: width)
-            XCTAssertEqual(size.width, width, accuracy: 0.001)
-            XCTAssertEqual(
-                size.width / size.height,
-                SettingsDashboardPhonePreviewMetrics.aspectRatio,
-                accuracy: 0.001
-            )
+    func testSettingsPreviewPreservesWindowAspectAndFitsTheSettingsRow() {
+        let windows = [
+            CGSize(width: 390, height: 844),
+            CGSize(width: 460, height: 678),
+            CGSize(width: 678, height: 460),
+            CGSize(width: 1_024, height: 768)
+        ]
+        for window in windows {
+            for spacing: CGFloat in [132, 250, 400] {
+                let size = SettingsDashboardPreviewMetrics.size(
+                    window: window, preferredWidth: 162, availableWidth: spacing
+                )
+                XCTAssertLessThanOrEqual(size.width, spacing)
+                XCTAssertEqual(size.width / size.height, window.width / window.height, accuracy: 0.001)
+                XCTAssertLessThanOrEqual(size.height, 162 / SettingsDashboardPreviewMetrics.fallbackAspectRatio + 0.001)
+            }
         }
+    }
+
+    func testSettingsPreviewUsesPhoneFallbackUntilItsWindowIsAvailable() {
+        let size = SettingsDashboardPreviewMetrics.size(
+            window: .zero, preferredWidth: 162, availableWidth: 178
+        )
+        XCTAssertEqual(size.width, 162, accuracy: 0.001)
+        XCTAssertEqual(size.width / size.height, SettingsDashboardPreviewMetrics.fallbackAspectRatio, accuracy: 0.001)
     }
 
     func testSavedCardsSurviveCapabilityLossMissingSnapshotsAndRelaunch() throws {
