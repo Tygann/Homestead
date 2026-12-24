@@ -86,6 +86,7 @@ struct AlarmCardTests {
         let client = StubHAWebSocketClient()
         let service = HomeAssistantService(
             stateStore: store, client: client,
+            connectionStatus: .connected,
             mobileAppClient: StubHAMobileAppClient(),
             mobileAppRegistrationStore: InMemoryHAMobileAppRegistrationStore(),
             authManager: HAOAuthManager(tokenStore: InMemoryHAOAuthTokenStore(credential: HAOAuthCredential(baseURLString: "http://homeassistant.local:8123", clientID: HAOAuthClientMetadata.clientID, refreshToken: "test-refresh", accessToken: "alarm-test", accessTokenExpiresAt: .distantFuture, tokenType: "Bearer", updatedAt: .now)))

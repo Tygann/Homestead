@@ -6,6 +6,7 @@ struct GenericEntityActionSheet: View {
     @State private var textValues: [String: String] = [:]
     @State private var booleanValues: [String: Bool] = [:]
     @State private var isRunning = false
+    @State private var errorMessage: String?
 
     let action: HAEntityAction
     let entity: HomeEntity
@@ -21,6 +22,28 @@ struct GenericEntityActionSheet: View {
                     if let description = action.description.description, !description.isEmpty {
                         Text(description)
                     }
+                    if validatedData == nil {
+                        Text("Complete required fields and enter valid values.")
+                    }
+                }
+                .disabled(isRunning)
+
+                if isRunning {
+                    Section {
+                        ProgressView("Waiting for Home Assistant…")
+                    }
+                } else if let errorMessage {
+                    Section {
+                        Label(errorMessage, systemImage: "exclamationmark.triangle")
+                            .foregroundStyle(.secondary)
+                    }
+                }
+
+                if !homeAssistantService.canSendEntityCommands {
+                    Section {
+                        Label("Wait for Home Assistant to reconnect before running this action.", systemImage: "wifi.slash")
+                            .foregroundStyle(.secondary)
+                    }
                 }
             }
             .navigationTitle(action.displayName)
@@ -28,15 +51,17 @@ struct GenericEntityActionSheet: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel", role: .cancel) { dismiss() }
+                        .disabled(isRunning)
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Run", role: .confirm) {
                         Task { await run() }
                     }
-                    .disabled(isRunning || !hasRequiredValues)
+                    .disabled(isRunning || validatedData == nil || !homeAssistantService.canSendEntityCommands)
                 }
             }
         }
+        .interactiveDismissDisabled(isRunning)
     }
 
     @ViewBuilder
@@ -75,43 +100,31 @@ struct GenericEntityActionSheet: View {
         )
     }
 
-    private var hasRequiredValues: Bool {
-        action.fields.allSatisfy { field in
-            guard field.isRequired else { return true }
-            if case .boolean = field.kind { return true }
-            return !(textValues[field.key] ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        }
+    private var validatedData: [String: JSONValue]? {
+        action.validatedServiceData(textValues: textValues, booleanValues: booleanValues)
     }
 
     @MainActor
     private func run() async {
+        guard !isRunning, homeAssistantService.canSendEntityCommands, validatedData != nil else { return }
         isRunning = true
-        let succeeded = await homeAssistantService.callService(
-            domain: action.domain,
-            service: action.service,
+        errorMessage = nil
+        let previousFeedbackID = homeAssistantService.serviceFeedback?.id
+        let succeeded = await homeAssistantService.runEntityAction(
+            action,
             entityID: entity.entityID,
-            serviceData: serviceData,
-            successTitle: action.displayName
+            textValues: textValues,
+            booleanValues: booleanValues
         )
         isRunning = false
-        if succeeded { dismiss() }
-    }
-
-    private var serviceData: [String: JSONValue] {
-        action.fields.reduce(into: [:]) { result, field in
-            switch field.kind {
-            case .boolean:
-                if field.isRequired || booleanValues[field.key] != nil {
-                    result[field.key] = .bool(booleanValues[field.key, default: false])
-                }
-            case .number:
-                if let value = Double(textValues[field.key] ?? "") {
-                    result[field.key] = .number(value)
-                }
-            case .select, .text:
-                let value = (textValues[field.key] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-                if !value.isEmpty { result[field.key] = .string(value) }
-            }
+        if succeeded {
+            dismiss()
+        } else if let feedback = homeAssistantService.serviceFeedback,
+                  feedback.id != previousFeedbackID, feedback.entityID == entity.entityID,
+                  feedback.style == .failure {
+            errorMessage = feedback.message ?? feedback.title
+        } else {
+            errorMessage = "The action wasn’t confirmed. Check the current device state before retrying."
         }
     }
 }

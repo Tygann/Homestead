@@ -65,6 +65,42 @@ struct HAEntityAction: Identifiable, Equatable, Sendable {
         }
         .sorted { $0.displayName.localizedCaseInsensitiveCompare($1.displayName) == .orderedAscending }
     }
+
+    /// Validate the values that will actually be submitted, not only the presence of text.
+    func validatedServiceData(textValues: [String: String], booleanValues: [String: Bool]) -> [String: JSONValue]? {
+        var result: [String: JSONValue] = [:]
+        for field in fields {
+            let text = (textValues[field.key] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            switch field.kind {
+            case .boolean:
+                if field.isRequired || booleanValues[field.key] != nil {
+                    result[field.key] = .bool(booleanValues[field.key, default: false])
+                }
+            case .number:
+                if text.isEmpty {
+                    guard !field.isRequired else { return nil }
+                } else {
+                    guard let value = Double(text), value.isFinite else { return nil }
+                    result[field.key] = .number(value)
+                }
+            case .select(let options):
+                let selected = textValues[field.key] ?? ""
+                if selected.isEmpty {
+                    guard !field.isRequired else { return nil }
+                } else {
+                    guard options.contains(selected) else { return nil }
+                    result[field.key] = .string(selected)
+                }
+            case .text:
+                if text.isEmpty {
+                    guard !field.isRequired else { return nil }
+                } else {
+                    result[field.key] = .string(text)
+                }
+            }
+        }
+        return result
+    }
 }
 
 struct HAEntityActionField: Identifiable, Equatable, Sendable {

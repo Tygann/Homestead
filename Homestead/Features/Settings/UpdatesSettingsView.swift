@@ -2,8 +2,10 @@ import SwiftUI
 
 struct UpdatesSettingsView: View {
     @Environment(HAStateStore.self) private var stateStore
+    @Environment(HAConnectionSettings.self) private var connectionSettings
     @Environment(HomeAssistantService.self) private var homeAssistantService
     @State private var isConfirmingUpdateAll = false
+    @State private var isInstallingAll = false
     @State private var selectedUpdate: UpdateRoute?
 
     var body: some View {
@@ -15,7 +17,7 @@ struct UpdatesSettingsView: View {
 
         List {
             if !availableUpdates.isEmpty {
-                updateAllSection(count: availableUpdates.count)
+                updateAllSection(count: availableUpdates.count, enabled: canUpdateAll(availableUpdates))
             }
 
             ForEach(presentation.sections) { section in
@@ -23,6 +25,9 @@ struct UpdatesSettingsView: View {
                     ForEach(section.updates) { update in
                         UpdateRowView(
                             update: update,
+                            isPending: stateStore.entityBox(for: update.entityID)?.pendingCommand != nil,
+                            isActionEnabled: !isInstallingAll && homeAssistantService.canSendEntityCommands
+                                && homeAssistantService.serviceActionAvailable(domain: "update", service: "install"),
                             openDetail: {
                                 selectedUpdate = UpdateRoute(entityID: update.entityID)
                             },
@@ -40,14 +45,18 @@ struct UpdatesSettingsView: View {
             }
         }
         .overlay {
-            if updates.isEmpty {
-                ContentUnavailableView("No Updates", systemImage: EntityDomain.update.systemImage)
-            } else if presentation.sections.isEmpty {
-                ContentUnavailableView("All Updates Installed", systemImage: "checkmark.circle")
+            if presentation.sections.isEmpty {
+                emptyState(HAUpdateListEmptyState.resolve(
+                    statuses: updates.map(\.status),
+                    hasLoadedSnapshot: stateStore.hasLoadedInitialSnapshot,
+                    dataFreshness: homeAssistantService.dataFreshness,
+                    connectionStatus: homeAssistantService.connectionStatus,
+                    isNetworkAvailable: homeAssistantService.isNetworkAvailable
+                ))
             }
         }
         .refreshable {
-            await homeAssistantService.refreshStates()
+            await homeAssistantService.refreshOrReconnect(settings: connectionSettings)
         }
         .navigationDestination(item: $selectedUpdate) { route in
             SoftwareDetailView(updateEntityID: route.entityID)
@@ -60,8 +69,14 @@ struct UpdatesSettingsView: View {
             actions: {
                 Button("Cancel", role: .cancel) {}
                 Button("Update All") {
-                    Task { await homeAssistantService.installAvailableUpdates(availableUpdates) }
+                    guard canUpdateAll(availableUpdates) else { return }
+                    isInstallingAll = true
+                    Task {
+                        await homeAssistantService.installAvailableUpdates(availableUpdates)
+                        isInstallingAll = false
+                    }
                 }
+                .disabled(!canUpdateAll(availableUpdates))
             },
             message: {
                 Text(updateAllConfirmationMessage(count: availableUpdates.count))
@@ -69,20 +84,54 @@ struct UpdatesSettingsView: View {
         )
     }
 
-    private func updateAllSection(count: Int) -> some View {
+    private func canUpdateAll(_ updates: [HAUpdateEntity]) -> Bool {
+        !updates.isEmpty && !isInstallingAll && homeAssistantService.canSendEntityCommands
+            && homeAssistantService.serviceActionAvailable(domain: "update", service: "install")
+            && updates.allSatisfy { stateStore.entityBox(for: $0.entityID)?.pendingCommand == nil }
+    }
+
+    @ViewBuilder
+    private func emptyState(_ state: HAUpdateListEmptyState) -> some View {
+        switch state {
+        case .checking:
+            ProgressView("Checking Updates…")
+        case .unconfirmed:
+            ContentUnavailableView {
+                Label("Updates Not Confirmed", systemImage: "wifi.slash")
+            } description: {
+                Text("Connect to Home Assistant to check the current update status.")
+            } actions: {
+                Button("Refresh", systemImage: "arrow.triangle.2.circlepath") {
+                    Task { await homeAssistantService.refreshOrReconnect(settings: connectionSettings) }
+                }
+                .buttonStyle(.borderedProminent)
+            }
+        case .noEntities:
+            ContentUnavailableView("No Updates", systemImage: EntityDomain.update.systemImage,
+                                   description: Text("Home Assistant has not reported any update entities."))
+        case .noActionableUpdates:
+            ContentUnavailableView("No Available Updates", systemImage: "arrow.down.circle",
+                                   description: Text("Some update statuses may be unknown, unavailable, or skipped."))
+        case .allCurrent:
+            ContentUnavailableView("All Updates Installed", systemImage: "checkmark.circle")
+        }
+    }
+
+    private func updateAllSection(count: Int, enabled: Bool) -> some View {
         Section {
             Button {
                 isConfirmingUpdateAll = true
             } label: {
                 HStack {
-                    Text("Update All")
-                        .foregroundStyle(Color.accentColor)
+                    Text(isInstallingAll ? "Requesting Updates…" : "Update All")
+                        .foregroundStyle(enabled ? Color.accentColor : Color.secondary)
                     Spacer()
                     Text(count, format: .number)
                         .foregroundStyle(Color.secondary)
                 }
             }
             .buttonStyle(.plain)
+            .disabled(!enabled)
         }
     }
 
@@ -99,6 +148,8 @@ private struct UpdateRoute: Identifiable, Hashable {
 
 private struct UpdateRowView: View {
     let update: HAUpdateEntity
+    let isPending: Bool
+    let isActionEnabled: Bool
     let openDetail: () -> Void
     let install: () -> Void
 
@@ -113,6 +164,8 @@ private struct UpdateRowView: View {
             UpdateRowAction(
                 status: update.status,
                 canInstall: update.supportsInstall,
+                isPending: isPending,
+                isActionEnabled: isActionEnabled,
                 progressText: update.progressText,
                 install: install
             )
@@ -183,6 +236,8 @@ struct UpdateIconView: View {
 private struct UpdateRowAction: View {
     let status: HAUpdateStatus
     let canInstall: Bool
+    let isPending: Bool
+    let isActionEnabled: Bool
     let progressText: String
     let install: () -> Void
 
@@ -190,14 +245,15 @@ private struct UpdateRowAction: View {
         switch status {
         case .available where canInstall:
             Button(action: install) {
-                Text("Update")
+                Text(isPending ? "Waiting…" : "Update")
                     .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(Color.accentColor)
+                    .foregroundStyle(isActionEnabled && !isPending ? Color.accentColor : Color.secondary)
                     .padding(.horizontal, 16)
                     .padding(.vertical, 7)
                     .background(Color(.secondarySystemFill), in: Capsule())
             }
             .buttonStyle(.plain)
+            .disabled(!isActionEnabled || isPending)
         case .available:
             EmptyView()
         case .inProgress:

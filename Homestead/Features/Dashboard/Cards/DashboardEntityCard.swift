@@ -27,12 +27,16 @@ struct DashboardEntityCard: View {
     let isPreview: Bool
     let usesPreviewProfilePicture: Bool
 
+    private var isCommandConnectionAvailable: Bool {
+        isPreview || homeAssistantService.canSendEntityCommands
+    }
+
     var body: some View {
         let visibleFeatureSnapshot = visibleFeatures
 
         Group {
             if presentationKind == .alarm {
-                DashboardAlarmCard(entityBox: entityBox, presentation: presentation, size: size, showDetails: showDetails, isInteractionEnabled: isFeatureInteractionEnabled)
+                DashboardAlarmCard(entityBox: entityBox, presentation: presentation, size: size, showDetails: showDetails, isInteractionEnabled: isFeatureInteractionEnabled && isCommandConnectionAvailable)
             } else if shouldUseCameraPreviewCard {
                 fullBleedCameraCard
             } else if shouldUseImmersiveCard {
@@ -231,6 +235,7 @@ struct DashboardEntityCard: View {
                             gaugeStyle: .arc,
                             setpointControlStyle: .thermostat,
                             isInteractionEnabled: isFeatureInteractionEnabled,
+                            isConnectionAvailable: isCommandConnectionAvailable,
                             actions: featureActions
                         )
                     }
@@ -239,7 +244,7 @@ struct DashboardEntityCard: View {
                        showsLargeClimateOptions(climate) {
                         ClimateCompactOptionControls(
                             climate: climate,
-                            isDisabled: isPending,
+                            isDisabled: isPending || !isCommandConnectionAvailable,
                             showsHVACMode: featureActions.setClimateHVACMode != nil,
                             showsFanMode: featureActions.setClimateFanMode != nil,
                             showsPresetMode: featureActions.setClimatePresetMode != nil,
@@ -277,6 +282,7 @@ struct DashboardEntityCard: View {
                 presentation: presentation,
                 size: size,
                 isPending: isPending,
+                isConnectionAvailable: isCommandConnectionAvailable,
                 playPause: featureActions.playPauseMedia,
                 setVolume: featureActions.setMediaVolume,
                 selectSource: featureActions.selectMediaSource,
@@ -287,6 +293,7 @@ struct DashboardEntityCard: View {
                 presentation: presentation,
                 size: size,
                 isPending: isPending,
+                isActionAvailable: isPrimaryActionAvailable && isCommandConnectionAvailable,
                 trigger: toggle,
                 showDetails: showDetails
             )
@@ -479,6 +486,7 @@ struct DashboardEntityCard: View {
                     gaugeStyle: .row,
                     setpointControlStyle: .stepper,
                     isInteractionEnabled: isFeatureInteractionEnabled,
+                    isConnectionAvailable: isCommandConnectionAvailable,
                     actions: featureActions
                 )
                 .frame(maxWidth: 154)
@@ -518,6 +526,7 @@ struct DashboardEntityCard: View {
                             gaugeStyle: .arc,
                             setpointControlStyle: usesLargeThermostatControl(visibleFeatures) ? .thermostat : .stepper,
                             isInteractionEnabled: isFeatureInteractionEnabled,
+                            isConnectionAvailable: isCommandConnectionAvailable,
                             actions: featureActions
                         )
                     }
