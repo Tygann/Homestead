@@ -34,6 +34,10 @@ final class HomeAssistantService {
     private(set) var isSwitchingServer = false
     private(set) var serverOperationErrorMessage: String?
 
+    var canSendEntityCommands: Bool {
+        connectionStatus == .connected && isNetworkAvailable && !isSwitchingServer
+    }
+
     var activityCacheUserIdentifier: String {
         currentUserID ?? currentUserDisplayName ?? "current-user"
     }
@@ -58,6 +62,7 @@ final class HomeAssistantService {
     @ObservationIgnored private var currentUserID: String?
     @ObservationIgnored private var reconnectTask: Task<Void, Never>?
     @ObservationIgnored private var stateSyncTask: Task<Void, Never>?
+    @ObservationIgnored private var stateSyncTaskID: UUID?
     @ObservationIgnored private var stateEnrichmentTask: Task<Void, Never>?
     @ObservationIgnored private var registrationTask: Task<Void, Never>?
     @ObservationIgnored private var registrationTaskID: UUID?
@@ -71,7 +76,9 @@ final class HomeAssistantService {
     @ObservationIgnored private var serverConfigRefreshTask: Task<Void, Never>?
     @ObservationIgnored private var registryRefreshTask: Task<Void, Never>?
     @ObservationIgnored private var connectionHealthGraceTask: Task<Void, Never>?
-    @ObservationIgnored private var pendingCommandTasksByID: [String: Task<Void, Never>] = [:]
+    @ObservationIgnored private var pendingCommandTasksByID: [String: (command: HAEntityPendingCommand, task: Task<Void, Never>)] = [:]
+    @ObservationIgnored private var transientActionsInFlight: [String: UUID] = [:]
+    @ObservationIgnored private var lastTransientCommandByEntityID: [String: (key: String, command: HAEntityPendingCommand)] = [:]
     @ObservationIgnored private var weatherForecastSubscriptionIDsByEntityID: [String: [Int]] = [:]
     @ObservationIgnored private var weatherForecastSessionIDsByEntityID: [String: UUID] = [:]
     @ObservationIgnored private var weatherForecastConsumerIDsByEntityID: [String: Set<String>] = [:]
@@ -85,7 +92,7 @@ final class HomeAssistantService {
     @ObservationIgnored private var reachabilityMonitor: NWPathMonitor?
     @ObservationIgnored private let reachabilityQueue = DispatchQueue(label: "com.tyler.Homestead.homeAssistantReachability")
     @ObservationIgnored private let reconnectDelaySeconds = HAConnectionRecoveryPolicy.defaultReconnectDelaySeconds
-    @ObservationIgnored private let pendingCommandTimeout: Duration = .seconds(3)
+    @ObservationIgnored private let pendingCommandTimeout: Duration
     @ObservationIgnored private let resumeRefreshInterval: TimeInterval = 5
     @ObservationIgnored private let foregroundConnectionHealthGrace: Duration = .seconds(2)
     @ObservationIgnored private let automaticallyRegistersMobileApp: Bool
@@ -113,7 +120,8 @@ final class HomeAssistantService {
         dashboardHistoryCache: DashboardHistoryCache = DashboardHistoryCache(),
         networkContext: HAConnectionNetworkContext = .availableExternal,
         automaticallyRegistersMobileApp: Bool = true,
-        currentUserIsAdmin: Bool = false
+        currentUserIsAdmin: Bool = false,
+        pendingCommandTimeout: Duration = .seconds(3)
     ) {
         self.stateStore = stateStore
         self.client = client
@@ -138,8 +146,10 @@ final class HomeAssistantService {
         self.dashboardHistoryCache = dashboardHistoryCache
         self.stateCache = stateCache
         self.networkContext = networkContext
+        self.isNetworkAvailable = networkContext.isNetworkAvailable
         self.automaticallyRegistersMobileApp = automaticallyRegistersMobileApp
         self.currentUserIsAdmin = currentUserIsAdmin
+        self.pendingCommandTimeout = pendingCommandTimeout
         self.connectionStatus = connectionStatus == .disconnected && authState.isSignedIn
             ? .preparing
             : connectionStatus
@@ -275,6 +285,7 @@ final class HomeAssistantService {
         reconnectTask = nil
         stateSyncTask?.cancel()
         stateSyncTask = nil
+        stateSyncTaskID = nil
         stateEnrichmentTask?.cancel()
         stateEnrichmentTask = nil
         registryRefreshTask?.cancel()
@@ -398,6 +409,12 @@ final class HomeAssistantService {
 
     func disconnect() async {
         connectionGeneration &+= 1
+        connectionStatus = .disconnected
+        serviceFeedback = nil
+        cancelPendingCommandTasks()
+        stateStore.clearAllPendingCommands()
+        transientActionsInFlight.removeAll()
+        lastTransientCommandByEntityID.removeAll()
         registrationTask?.cancel()
         registrationTask = nil
         registrationTaskID = nil
@@ -408,6 +425,7 @@ final class HomeAssistantService {
         reconnectTask = nil
         stateSyncTask?.cancel()
         stateSyncTask = nil
+        stateSyncTaskID = nil
         stateEnrichmentTask?.cancel()
         stateEnrichmentTask = nil
         registryRefreshTask?.cancel()
@@ -421,7 +439,6 @@ final class HomeAssistantService {
         serverConfigurationLoadID = nil
         discardBufferedStateChanges()
         await stateEventBatcher.discardPendingUpdates()
-        cancelPendingCommandTasks()
         discardWeatherForecastSubscriptions()
         await client.disconnect()
         await dashboardHistoryCache.removeAll()
@@ -942,7 +959,7 @@ final class HomeAssistantService {
             domain: "scene",
             service: "turn_on",
             entityID: entityID,
-            successTitle: "Scene activated"
+            successTitle: "Scene requested"
         )
     }
 
@@ -951,7 +968,7 @@ final class HomeAssistantService {
             domain: "script",
             service: "turn_on",
             entityID: entityID,
-            successTitle: "Script started"
+            successTitle: "Script requested"
         )
     }
 
@@ -960,7 +977,7 @@ final class HomeAssistantService {
             domain: "media_player",
             service: "media_play_pause",
             entityID: entityID,
-            successTitle: "Media updated"
+            successTitle: "Media change requested"
         )
     }
 
@@ -1014,7 +1031,7 @@ final class HomeAssistantService {
             service: "start",
             entityID: entityID,
             expectedState: "cleaning",
-            successTitle: "Vacuum started"
+            successTitle: "Vacuum start requested"
         )
     }
 
@@ -1023,7 +1040,7 @@ final class HomeAssistantService {
             domain: "vacuum",
             service: "stop",
             entityID: entityID,
-            successTitle: "Vacuum stopped"
+            successTitle: "Vacuum stop requested"
         )
     }
 
@@ -1032,7 +1049,7 @@ final class HomeAssistantService {
             domain: "vacuum",
             service: "return_to_base",
             entityID: entityID,
-            successTitle: "Vacuum returning"
+            successTitle: "Vacuum return requested"
         )
     }
 
@@ -1052,12 +1069,18 @@ final class HomeAssistantService {
             service: "install",
             entityID: entityID,
             serviceData: serviceData,
-            successTitle: "Update installing"
+            successTitle: "Update requested"
         )
     }
 
     func installAvailableUpdates(_ updates: [HAUpdateEntity], backup: Bool? = nil) async {
+        let generation = connectionGeneration
         for update in updates where update.status == .available && update.supportsInstall {
+            // Do not carry a batch of confirmed requests onto another connection/server.
+            guard generation == connectionGeneration, canSendEntityCommands, !Task.isCancelled else { return }
+            guard let current = stateStore.updateEntities.first(where: { $0.entityID == update.entityID }),
+                  current.status == .available, current.supportsInstall,
+                  current.latestVersion == update.latestVersion else { continue }
             await installUpdate(
                 entityID: update.entityID,
                 backup: backup,
@@ -1071,7 +1094,7 @@ final class HomeAssistantService {
             domain: "update",
             service: "skip",
             entityID: entityID,
-            successTitle: "Update skipped"
+            successTitle: "Skip update requested"
         )
     }
 
@@ -1080,7 +1103,7 @@ final class HomeAssistantService {
             domain: "update",
             service: "clear_skipped",
             entityID: entityID,
-            successTitle: "Skipped update cleared"
+            successTitle: "Clear skipped update requested"
         )
     }
 
@@ -1973,7 +1996,7 @@ final class HomeAssistantService {
             domain: "button",
             service: "press",
             entityID: entityID,
-            successTitle: "Button pressed"
+            successTitle: "Button press requested"
         )
     }
 
@@ -2066,23 +2089,14 @@ final class HomeAssistantService {
             serviceData["code"] = .string(code)
         }
 
-        let pendingCommand = setPendingCommand(
-            entityID: entityID,
-            expectedState: expectedAlarmState(forService: service)
-        )
-
-        let succeeded = await callService(
+        await callTransientEntityService(
             domain: "alarm_control_panel",
             service: service,
             entityID: entityID,
+            expectedState: expectedAlarmState(forService: service),
             serviceData: serviceData,
-            successTitle: "Alarm updated"
+            successTitle: "Alarm change requested"
         )
-        if succeeded {
-            schedulePendingResolution(for: pendingCommand)
-        } else {
-            clearPendingCommand(pendingCommand)
-        }
     }
 
     func setFanPercentage(entityID: String, percentage: Double) async {
@@ -2442,7 +2456,7 @@ final class HomeAssistantService {
             domain: "cover",
             service: "stop_cover",
             entityID: entityID,
-            successTitle: "Cover stopped"
+            successTitle: "Cover stop requested"
         )
     }
 
@@ -2469,6 +2483,31 @@ final class HomeAssistantService {
     }
 
     @discardableResult
+    func runEntityAction(
+        _ action: HAEntityAction,
+        entityID: String,
+        textValues: [String: String] = [:],
+        booleanValues: [String: Bool] = [:]
+    ) async -> Bool {
+        guard let serviceData = action.validatedServiceData(textValues: textValues, booleanValues: booleanValues) else {
+            serviceFeedback = HAServiceFeedback(
+                title: "Invalid action values",
+                message: "Complete required fields and enter valid values.",
+                style: .failure,
+                entityID: entityID
+            )
+            return false
+        }
+        return await callTransientEntityService(
+            domain: action.domain,
+            service: action.service,
+            entityID: entityID,
+            serviceData: serviceData,
+            successTitle: "\(action.displayName) requested"
+        )
+    }
+
+    @discardableResult
     private func callTransientEntityService(
         domain: String,
         service: String,
@@ -2487,7 +2526,23 @@ final class HomeAssistantService {
             return false
         }
 
+        // A repeated non-idempotent action must not reach the server while its first request is in flight.
+        let key = "\(entityID)|\(domain).\(service)"
+        guard transientActionsInFlight[key] == nil else { return false }
+        if let previous = lastTransientCommandByEntityID[entityID],
+           previous.key == key, stateStore.pendingCommand(for: entityID) == previous.command {
+            return false
+        }
+        let actionID = UUID()
+        transientActionsInFlight[key] = actionID
+        defer {
+            if transientActionsInFlight[key] == actionID {
+                transientActionsInFlight[key] = nil
+            }
+        }
+
         let pendingCommand = setPendingCommand(entityID: entityID, expectedState: expectedState)
+        lastTransientCommandByEntityID[entityID] = (key, pendingCommand)
         let succeeded = await callService(
             domain: domain,
             service: service,
@@ -2512,6 +2567,16 @@ final class HomeAssistantService {
         serviceData: [String: JSONValue] = [:],
         successTitle: String? = nil
     ) async -> Bool {
+        guard canSendEntityCommands else {
+            serviceFeedback = HAServiceFeedback(
+                title: "Home Assistant not connected",
+                message: "Wait for Home Assistant to reconnect before trying again.",
+                style: .failure,
+                entityID: entityID
+            )
+            return false
+        }
+        guard !Task.isCancelled else { return false }
         guard serviceActionAvailable(domain: domain, service: service),
               entityID.map({ entityServiceAvailable(domain: domain, service: service, entityID: $0)
                   && entityServiceDataValid(domain: domain, service: service, entityID: $0, data: serviceData) }) ?? true else {
@@ -2524,6 +2589,8 @@ final class HomeAssistantService {
             return false
         }
 
+        let generation = connectionGeneration
+        let previousFeedbackID = serviceFeedback?.id
         do {
             try await client.callService(
                 domain: domain,
@@ -2531,6 +2598,8 @@ final class HomeAssistantService {
                 entityID: entityID,
                 serviceData: serviceData
             )
+            // Late results from the previous server must not update the new server's UI.
+            guard generation == connectionGeneration else { return false }
             lastErrorMessage = nil
             if let successTitle {
                 serviceFeedback = HAServiceFeedback(
@@ -2539,13 +2608,20 @@ final class HomeAssistantService {
                     style: .success,
                     entityID: entityID
                 )
+            } else if serviceFeedback?.id == previousFeedbackID,
+                      serviceFeedback?.entityID == entityID {
+                serviceFeedback = nil
             }
             return true
         } catch {
+            guard generation == connectionGeneration else { return false }
             lastErrorMessage = error.localizedDescription
             let isRecoveringConnection = await recoverConnectionIfNeeded(after: error)
+            guard connectionGeneration == (isRecoveringConnection ? generation &+ 1 : generation) else { return false }
+            let unconfirmed = isServiceOutcomeUnconfirmed(error)
+            let title = unconfirmed ? "Action not confirmed" : "Action failed"
             serviceFeedback = HAServiceFeedback(
-                title: isRecoveringConnection ? "Action failed, reconnecting" : "Action failed",
+                title: isRecoveringConnection ? "\(title), reconnecting" : title,
                 message: serviceFailureMessage(
                     domain: domain,
                     service: service,
@@ -2973,8 +3049,27 @@ final class HomeAssistantService {
 
     private func startStateSync(configuration: HAConnectionConfiguration) {
         stateSyncTask?.cancel()
+        beginStateSync(configuration: configuration, isInitial: true)
+    }
+
+    // One owner for the snapshot and buffered events. A dismissed refresh caller
+    // or a superseded command timer cannot cancel another caller's live refresh.
+    private func beginStateSync(configuration: HAConnectionConfiguration, isInitial: Bool) {
+        let id = UUID()
+        stateSyncTaskID = id
         stateSyncTask = Task { [weak self] in
-            await self?.syncInitialStates(configuration: configuration)
+            guard let self else { return }
+            defer {
+                if self.stateSyncTaskID == id {
+                    self.stateSyncTaskID = nil
+                    self.stateSyncTask = nil
+                }
+            }
+            if isInitial {
+                await self.syncInitialStates(configuration: configuration)
+            } else {
+                await self.performStateRefresh(configuration: configuration)
+            }
         }
     }
 
@@ -3012,10 +3107,16 @@ final class HomeAssistantService {
     }
 
     func refreshStates() async {
-        guard connectionStatus == .connected, let activeConfiguration else {
+        guard connectionStatus == .connected, let activeConfiguration, !Task.isCancelled else {
             return
         }
+        if stateSyncTask == nil {
+            beginStateSync(configuration: activeConfiguration, isInitial: false)
+        }
+        await stateSyncTask?.value
+    }
 
+    private func performStateRefresh(configuration activeConfiguration: HAConnectionConfiguration) async {
         let generation = connectionGeneration
         let previousUpdateDate = dataFreshness.lastKnownUpdateDate
         beginBufferingStateChanges()
@@ -3511,7 +3612,11 @@ final class HomeAssistantService {
             return false
         }
 
+        let generation = connectionGeneration
         await client.disconnect()
+        guard generation == connectionGeneration,
+              self.activeConfiguration?.dataSourceID == activeConfiguration.dataSourceID,
+              shouldReconnect else { return false }
         scheduleReconnect(configuration: activeConfiguration)
         return true
     }
@@ -3524,6 +3629,7 @@ final class HomeAssistantService {
         connectionGeneration &+= 1
         stateSyncTask?.cancel()
         stateSyncTask = nil
+        stateSyncTaskID = nil
         stateEnrichmentTask?.cancel()
         stateEnrichmentTask = nil
         registryRefreshTask?.cancel()
@@ -3697,16 +3803,18 @@ final class HomeAssistantService {
             expectedState: expectedState,
             expectedAttributes: expectedAttributes
         )
-        pendingCommandTasksByID[entityID]?.cancel()
+        lastTransientCommandByEntityID[entityID] = nil
+        pendingCommandTasksByID[entityID]?.task.cancel()
         pendingCommandTasksByID[entityID] = nil
         stateStore.setPendingCommand(pendingCommand)
         return pendingCommand
     }
 
     private func schedulePendingResolution(for pendingCommand: HAEntityPendingCommand) {
+        guard stateStore.pendingCommand(for: pendingCommand.entityID) == pendingCommand else { return }
         let timeout = pendingCommandTimeout
-        pendingCommandTasksByID[pendingCommand.entityID]?.cancel()
-        pendingCommandTasksByID[pendingCommand.entityID] = Task { [weak self] in
+        pendingCommandTasksByID[pendingCommand.entityID]?.task.cancel()
+        let task = Task<Void, Never> { [weak self] in
             do {
                 try await Task.sleep(for: timeout)
             } catch {
@@ -3715,25 +3823,27 @@ final class HomeAssistantService {
 
             await self?.resolvePendingCommand(pendingCommand)
         }
+        pendingCommandTasksByID[pendingCommand.entityID] = (pendingCommand, task)
     }
 
     private func resolvePendingCommand(_ pendingCommand: HAEntityPendingCommand) async {
-        guard stateStore.pendingCommand(for: pendingCommand.entityID) == pendingCommand else {
-            pendingCommandTasksByID[pendingCommand.entityID] = nil
-            return
+        defer {
+            if pendingCommandTasksByID[pendingCommand.entityID]?.command == pendingCommand {
+                pendingCommandTasksByID[pendingCommand.entityID] = nil
+            }
         }
+        guard !Task.isCancelled,
+              stateStore.pendingCommand(for: pendingCommand.entityID) == pendingCommand else { return }
 
         await refreshStates()
 
-        guard stateStore.pendingCommand(for: pendingCommand.entityID) == pendingCommand else {
-            pendingCommandTasksByID[pendingCommand.entityID] = nil
-            return
-        }
+        guard !Task.isCancelled,
+              stateStore.pendingCommand(for: pendingCommand.entityID) == pendingCommand else { return }
 
         clearPendingCommand(pendingCommand)
         serviceFeedback = HAServiceFeedback(
             title: "State not confirmed",
-            message: entityDisplayName(for: pendingCommand.entityID),
+            message: "\(entityDisplayName(for: pendingCommand.entityID) ?? pendingCommand.entityID): Check the current device state before retrying.",
             style: .failure,
             entityID: pendingCommand.entityID
         )
@@ -3745,13 +3855,18 @@ final class HomeAssistantService {
         }
 
         stateStore.clearPendingCommand(entityID: pendingCommand.entityID)
-        pendingCommandTasksByID[pendingCommand.entityID]?.cancel()
-        pendingCommandTasksByID[pendingCommand.entityID] = nil
+        if lastTransientCommandByEntityID[pendingCommand.entityID]?.command == pendingCommand {
+            lastTransientCommandByEntityID[pendingCommand.entityID] = nil
+        }
+        if pendingCommandTasksByID[pendingCommand.entityID]?.command == pendingCommand {
+            pendingCommandTasksByID[pendingCommand.entityID]?.task.cancel()
+            pendingCommandTasksByID[pendingCommand.entityID] = nil
+        }
     }
 
     private func cancelPendingCommandTasks() {
-        for task in pendingCommandTasksByID.values {
-            task.cancel()
+        for entry in pendingCommandTasksByID.values {
+            entry.task.cancel()
         }
         pendingCommandTasksByID.removeAll()
     }
@@ -3771,11 +3886,28 @@ final class HomeAssistantService {
         let target = entityDisplayName(for: entityID) ?? "\(domain).\(service)"
         let actionName = readableServiceName(service)
 
+        if isServiceOutcomeUnconfirmed(error) {
+            let recovery = isRecoveringConnection
+                ? "Homestead is reconnecting now. Check the current state after reconnecting before retrying."
+                : "Check the current state before retrying."
+            return "\(target): Home Assistant did not confirm \(actionName). \(recovery)"
+        }
         if isRecoveringConnection {
             return "\(target): \(actionName) did not finish because the connection dropped. Homestead is reconnecting now."
         }
 
         return "\(target): \(actionName) failed. \(serviceFailureRecoveryText(for: error))"
+    }
+
+    private func isServiceOutcomeUnconfirmed(_ error: Error) -> Bool {
+        if error is CancellationError { return true }
+        guard let webSocketError = error as? HAWebSocketError else { return false }
+        switch webSocketError {
+        case .notConnected, .requestTimedOut, .transportFailure, .unexpectedMessage, .missingResult:
+            return true
+        case .invalidURL, .authenticationFailed, .requestFailed:
+            return false
+        }
     }
 
     private func serviceFailureRecoveryText(for error: Error) -> String {

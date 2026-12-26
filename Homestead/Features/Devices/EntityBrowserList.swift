@@ -137,13 +137,24 @@ struct EntityBrowserList<Accessory: View>: View {
                         Label(entityLoadingTitle, systemImage: homeAssistantService.connectionStatus.systemImage)
                     } description: {
                         Text(entityLoadingMessage)
+                    } actions: {
+                        if case .failed = homeAssistantService.connectionStatus {
+                            Button("Reconnect", systemImage: "arrow.triangle.2.circlepath") {
+                                Task { await homeAssistantService.refreshOrReconnect(settings: connectionSettings) }
+                            }
+                            .buttonStyle(.borderedProminent)
+                        }
                     }
                 } else if !stateStore.hasEntities {
                     ContentUnavailableView(emptyTitle, systemImage: emptySystemImage)
                 } else if presentation.groups.isEmpty && presentation.visibleCandidateEntityIDs.isEmpty {
                     ContentUnavailableView(emptyTitle, systemImage: emptySystemImage)
                 } else if presentation.groups.isEmpty && currentSearchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && hasActiveFilters {
-                    ContentUnavailableView("No Matching Entities", systemImage: "line.3.horizontal.decrease.circle")
+                    ContentUnavailableView {
+                        Label("No Matching Entities", systemImage: "line.3.horizontal.decrease.circle")
+                    } description: {
+                        Text("Try changing or clearing your filters.")
+                    }
                 } else if presentation.groups.isEmpty && currentSearchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     ContentUnavailableView(emptyTitle, systemImage: emptySystemImage)
                 } else if presentation.groups.isEmpty {
@@ -151,7 +162,7 @@ struct EntityBrowserList<Accessory: View>: View {
                 }
             }
             .modifier(EntityBrowserRefreshModifier(isEnabled: allowsRefresh) {
-                await homeAssistantService.refreshStates()
+                await homeAssistantService.refreshOrReconnect(settings: connectionSettings)
             })
             .modifier(EntityBrowserSearchModifier(searchText: searchTextBinding, isEnabled: showsSearchField))
         }

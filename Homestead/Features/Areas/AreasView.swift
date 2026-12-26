@@ -24,7 +24,9 @@ struct AreasView: View {
         return ScrollView {
             VStack(alignment: .leading, spacing: AppSpacing.large) {
                 if !stateStore.hasLoadedInitialSnapshot {
-                    AreasRestoringSnapshotView()
+                    if !showsInitialSnapshotFailure {
+                        AreasRestoringSnapshotView()
+                    }
                 } else {
                     if !presentation.summaryChips.isEmpty {
                         areaSummaryChipRow(items: presentation.summaryChips)
@@ -37,7 +39,7 @@ struct AreasView: View {
             .padding(.vertical, AppSpacing.xLarge)
         }
         .refreshable {
-            await homeAssistantService.refreshStates()
+            await homeAssistantService.refreshOrReconnect(settings: connectionSettings)
         }
         .homesteadWallpaperBackground()
         .overlay {
@@ -53,7 +55,7 @@ struct AreasView: View {
                     .buttonStyle(.borderedProminent)
                 }
             } else if stateStore.hasLoadedInitialSnapshot && !stateStore.hasEntities {
-                ContentUnavailableView("No Areas", systemImage: "square.grid.3x3")
+                ContentUnavailableView("No Areas", systemImage: "square.grid.3x3", description: Text("Create areas and assign devices in Home Assistant to organize them here."))
             }
         }
         .navigationTitle("Areas")

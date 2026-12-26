@@ -210,7 +210,8 @@ struct DashboardCardView: View {
             return true
         }
 
-        return homeAssistantService.serviceActionAvailable(primaryAction, entityID: entityID)
+        return (isPreview || homeAssistantService.canSendEntityCommands)
+            && homeAssistantService.serviceActionAvailable(primaryAction, entityID: entityID)
     }
 
     private func detailsAction(

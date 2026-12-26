@@ -332,6 +332,39 @@ struct HAUpdateSummary: Equatable, Sendable {
     let unavailableCount: Int
 }
 
+enum HAUpdateListEmptyState: Equatable {
+    case checking, unconfirmed, noEntities, noActionableUpdates, allCurrent
+
+    static func resolve(
+        statuses: [HAUpdateStatus],
+        hasLoadedSnapshot: Bool,
+        dataFreshness: HADataFreshness,
+        connectionStatus: HAConnectionStatus,
+        isNetworkAvailable: Bool = true
+    ) -> Self {
+        guard isNetworkAvailable else { return .unconfirmed }
+        switch connectionStatus {
+        case .failed, .disconnected, .reconnecting:
+            return .unconfirmed
+        case .connecting, .preparing:
+            return .checking
+        case .connected:
+            break
+        }
+        guard hasLoadedSnapshot else { return .checking }
+        switch dataFreshness {
+        case .refreshing:
+            return .checking
+        case .empty, .cached, .stale:
+            return .unconfirmed
+        case .live:
+            break
+        }
+        guard !statuses.isEmpty else { return .noEntities }
+        return statuses.allSatisfy { $0 == .upToDate } ? .allCurrent : .noActionableUpdates
+    }
+}
+
 struct HAUpdatePresentation: Equatable, Sendable {
     let sections: [HAUpdateSection]
     let visibleCount: Int

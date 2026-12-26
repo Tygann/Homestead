@@ -227,12 +227,15 @@ struct SoftwareDetailView: View {
     @ViewBuilder
     private var primaryAction: some View {
         if let update, actionAvailability(for: update).canInstall {
+            let isPending = stateStore.entityBox(for: update.entityID)?.pendingCommand != nil
+            let enabled = homeAssistantService.canSendEntityCommands && !isPending
             Button(role: .confirm) {
                 install(update)
             } label: {
-                actionPillLabel("Update", tint: Color.accentColor)
+                actionPillLabel(isPending ? "Waiting…" : "Update", tint: enabled ? Color.accentColor : Color.secondary)
             }
             .buttonStyle(.plain)
+            .disabled(!enabled)
         } else if let update, update.isInProgress {
             HStack(spacing: AppSpacing.xSmall) {
                 ProgressView()
@@ -688,6 +691,8 @@ struct SoftwareDetailView: View {
     }
 
     private func install(_ update: HAUpdateEntity) {
+        guard homeAssistantService.canSendEntityCommands,
+              stateStore.entityBox(for: update.entityID)?.pendingCommand == nil else { return }
         Task {
             await homeAssistantService.installUpdate(
                 entityID: update.entityID,
@@ -708,8 +713,9 @@ struct SoftwareDetailView: View {
 
     private func performLifecycleAction(_ action: HASupervisorAppLifecycleAction) {
         pendingLifecycleAction = nil
-        guard lifecycleActionInProgress == nil, let slug = supervisorAppSlug else { return }
+        guard homeAssistantService.canSendEntityCommands, lifecycleActionInProgress == nil, let slug = supervisorAppSlug else { return }
 
+        lifecycleErrorMessage = nil
         lifecycleActionInProgress = action
         Task {
             do {
@@ -778,7 +784,7 @@ struct SoftwareDetailView: View {
             } label: {
                 Label(action.title, systemImage: action.systemImage)
             }
-            .disabled(lifecycleActionInProgress != nil)
+            .disabled(lifecycleActionInProgress != nil || !homeAssistantService.canSendEntityCommands)
         }
 
         if !lifecycleActions.isEmpty, hasUpdateMenuActions {
@@ -797,6 +803,7 @@ struct SoftwareDetailView: View {
                 } label: {
                     Label("Skip This Version", systemImage: "forward")
                 }
+                .disabled(!homeAssistantService.canSendEntityCommands || stateStore.entityBox(for: update.entityID)?.pendingCommand != nil)
             }
 
             if availability.canClearSkipped {
@@ -805,6 +812,7 @@ struct SoftwareDetailView: View {
                 } label: {
                     Label("Show This Version Again", systemImage: "arrow.uturn.backward")
                 }
+                .disabled(!homeAssistantService.canSendEntityCommands || stateStore.entityBox(for: update.entityID)?.pendingCommand != nil)
             }
         }
     }

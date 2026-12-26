@@ -502,7 +502,7 @@ private struct DashboardPageView: View {
                 .padding(.vertical, AppSpacing.xLarge)
             }
             .refreshable {
-                await homeAssistantService.refreshStates()
+                await homeAssistantService.refreshOrReconnect(settings: connectionSettings)
                 cameraRefreshGeneration += 1
             }
             .scrollClipDisabled()
