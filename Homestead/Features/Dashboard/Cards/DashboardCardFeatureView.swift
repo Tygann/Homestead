@@ -84,6 +84,7 @@ struct DashboardCardFeatureView: View {
     let gaugeStyle: GaugePresentationStyle
     var setpointControlStyle: DashboardCardSetpointControlStyle = .stepper
     let isInteractionEnabled: Bool
+    let isConnectionAvailable: Bool
     let actions: DashboardCardFeatureActions
 
     var body: some View {
@@ -102,6 +103,14 @@ struct DashboardCardFeatureView: View {
             }
         }
         .allowsHitTesting(isInteractionEnabled)
+        .disabled(!isConnectionAvailable)
+        .onChange(of: isConnectionAvailable) { _, available in
+            if !available {
+                localSetpointValues = [:]
+                pendingSetpointTask?.cancel()
+                pendingSetpointTask = nil
+            }
+        }
         .onChange(of: feature) { _, _ in
             localSetpointValues = [:]
             pendingSetpointTask?.cancel()

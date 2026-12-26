@@ -49,9 +49,11 @@ struct EntityDetailStatePresentation: Equatable {
         entityBox: HAEntityState,
         dataFreshness: HADataFreshness,
         connectionStatus: HAConnectionStatus,
-        serviceFeedback: HAServiceFeedback?
+        serviceFeedback: HAServiceFeedback?,
+        canSendEntityCommands: Bool? = nil
     ) {
         let entity = entityBox.homeEntity
+        let canSend = canSendEntityCommands ?? (connectionStatus == .connected)
         let matchingFailure = serviceFeedback.flatMap { feedback in
             feedback.style == .failure && feedback.entityID == entity.entityID ? feedback : nil
         }
@@ -68,9 +70,11 @@ struct EntityDetailStatePresentation: Equatable {
             blocksControlInteraction = true
         } else if let matchingFailure {
             operationalState = .failed
-            status = EntityDetailStatusPresentation(text: "Action Failed", tone: .critical)
+            let text = matchingFailure.title.hasPrefix("Action not confirmed") || matchingFailure.title == "State not confirmed"
+                ? "Not Confirmed" : "Action Failed"
+            status = EntityDetailStatusPresentation(text: text, tone: .critical)
             message = matchingFailure.message ?? "The action could not be completed. Try again."
-            blocksControlInteraction = false
+            blocksControlInteraction = !canSend
         } else if let stalePresentation = Self.stalePresentation(
             dataFreshness: dataFreshness,
             connectionStatus: connectionStatus
@@ -78,7 +82,12 @@ struct EntityDetailStatePresentation: Equatable {
             operationalState = .stale
             status = stalePresentation.status
             message = stalePresentation.message
-            blocksControlInteraction = connectionStatus != .connected
+            blocksControlInteraction = !canSend
+        } else if !canSend {
+            operationalState = .stale
+            status = EntityDetailStatusPresentation(text: "Offline", tone: .warning)
+            message = "Home Assistant is not currently connected."
+            blocksControlInteraction = true
         } else {
             operationalState = .live
             status = nil
@@ -95,7 +104,8 @@ struct EntityDetailStatePresentation: Equatable {
             entityBox: entityBox,
             dataFreshness: service.dataFreshness,
             connectionStatus: service.connectionStatus,
-            serviceFeedback: service.serviceFeedback
+            serviceFeedback: service.serviceFeedback,
+            canSendEntityCommands: service.canSendEntityCommands
         )
     }
 

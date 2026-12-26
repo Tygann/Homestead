@@ -33,7 +33,7 @@ final class RemainingRecommendationsTests: XCTestCase {
         let store = HAStateStore()
         let client = StubHAWebSocketClient()
         let registry = try JSONDecoder().decode(HAServiceRegistry.self, from: Data(#"{"cover":{"open_cover":{},"close_cover":{}}}"#.utf8))
-        let service = HomeAssistantService(stateStore: store, client: client, serviceRegistry: registry)
+        let service = HomeAssistantService(stateStore: store, client: client, connectionStatus: .connected, serviceRegistry: registry)
         func entity(_ features: Int, state: String = "closed") throws -> HAEntityDTO {
             try JSONDecoder().decode(HAEntityDTO.self, from: Data("{\"entity_id\":\"cover.hall\",\"state\":\"\(state)\",\"attributes\":{\"supported_features\":\(features)}}".utf8))
         }

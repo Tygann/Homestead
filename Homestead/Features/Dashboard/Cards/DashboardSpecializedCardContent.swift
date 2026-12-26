@@ -1061,6 +1061,7 @@ struct DashboardMediaCardContent: View {
     let presentation: DashboardEntityPresentation
     let size: DashboardCardSize
     let isPending: Bool
+    let isConnectionAvailable: Bool
     let playPause: (() -> Void)?
     let setVolume: ((Double) -> Void)?
     let selectSource: ((String) -> Void)?
@@ -1071,6 +1072,7 @@ struct DashboardMediaCardContent: View {
         presentation: DashboardEntityPresentation,
         size: DashboardCardSize,
         isPending: Bool,
+        isConnectionAvailable: Bool,
         playPause: (() -> Void)?,
         setVolume: ((Double) -> Void)?,
         selectSource: ((String) -> Void)?,
@@ -1080,6 +1082,7 @@ struct DashboardMediaCardContent: View {
         self.presentation = presentation
         self.size = size
         self.isPending = isPending
+        self.isConnectionAvailable = isConnectionAvailable
         self.playPause = playPause
         self.setVolume = setVolume
         self.selectSource = selectSource
@@ -1193,7 +1196,7 @@ struct DashboardMediaCardContent: View {
             iconActionLabel: media.isPlaying
                 ? "Pause \(presentation.title)"
                 : "Play \(presentation.title)",
-            isIconActionEnabled: !isPending && media.isAvailable && playPause != nil
+            isIconActionEnabled: isConnectionAvailable && !isPending && media.isAvailable && playPause != nil
         )
     }
 
@@ -1244,7 +1247,7 @@ struct DashboardMediaCardContent: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Choose source")
-                .disabled(isPending || !media.isAvailable)
+                .disabled(isPending || !media.isAvailable || !isConnectionAvailable)
             }
         }
     }
@@ -1266,7 +1269,7 @@ struct DashboardMediaCardContent: View {
                 }
             )
             .tint(presentation.accentColor)
-            .disabled(isPending)
+            .disabled(isPending || !isConnectionAvailable)
             .accessibilityLabel("Volume")
             .accessibilityValue("\(Int(localVolume.rounded())) percent")
         }
@@ -1303,6 +1306,7 @@ struct DashboardActionCardContent: View {
     let presentation: DashboardEntityPresentation
     let size: DashboardCardSize
     let isPending: Bool
+    let isActionAvailable: Bool
     let trigger: (() -> Void)?
     let showDetails: (() -> Void)?
 
@@ -1367,7 +1371,7 @@ struct DashboardActionCardContent: View {
             showDetails: showDetails,
             iconAction: trigger,
             iconActionLabel: "\(actionTitle) \(presentation.title)",
-            isIconActionEnabled: !isPending && presentation.isAvailable && trigger != nil
+            isIconActionEnabled: isActionAvailable && !isPending && presentation.isAvailable && trigger != nil
         )
     }
 
@@ -1384,8 +1388,8 @@ struct DashboardActionCardContent: View {
                 )
         }
         .buttonStyle(.plain)
-        .disabled(isPending || !presentation.isAvailable || trigger == nil)
-        .opacity(trigger == nil || !presentation.isAvailable ? 0.48 : 1)
+        .disabled(isPending || !presentation.isAvailable || trigger == nil || !isActionAvailable)
+        .opacity(trigger == nil || !presentation.isAvailable || !isActionAvailable ? 0.48 : 1)
         .accessibilityLabel("\(actionTitle) \(presentation.title)")
     }
 
@@ -1409,8 +1413,8 @@ struct DashboardActionCardContent: View {
             .background(presentation.accentColor, in: RoundedRectangle(cornerRadius: AppRadius.icon, style: .continuous))
         }
         .buttonStyle(.plain)
-        .disabled(isPending || !presentation.isAvailable || trigger == nil)
-        .opacity(trigger == nil || !presentation.isAvailable ? 0.48 : 1)
+        .disabled(isPending || !presentation.isAvailable || trigger == nil || !isActionAvailable)
+        .opacity(trigger == nil || !presentation.isAvailable || !isActionAvailable ? 0.48 : 1)
         .accessibilityLabel("\(actionTitle) \(presentation.title)")
         .accessibilityHint("Sends the action to Home Assistant.")
     }

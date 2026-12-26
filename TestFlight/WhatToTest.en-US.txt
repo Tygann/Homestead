@@ -7,3 +7,7 @@
 • In Appearance and Dashboard Settings, the wallpaper preview follows your window shape. On Duo, compare the crop and tab placement when folded and unfolded in both orientations.
 • Account uses the same rounded row badges as Settings. The account photo, connection status, and server controls are unchanged.
 • Privacy & Permissions and iCloud use the same rounded icon badges as Settings, with their existing controls and status indicators.
+
+• While Home Assistant reconnects, cached controls remain visible but disabled. Failed or unconfirmed actions explain when to check the device before trying again.
+• Generic action forms validate options and display progress and errors in place; repeated taps do not submit the same pending action.
+• Updates distinguishes unchecked, unavailable or skipped statuses from confirmed all-current results, and disables duplicate update requests.

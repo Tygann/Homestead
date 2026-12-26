@@ -4,6 +4,7 @@ struct GenericEntityDetailView: View {
     @Environment(HomeAssistantService.self) private var homeAssistantService
     @State private var selectedAction: HAEntityAction?
     @State private var availableActions: [HAEntityAction] = []
+    @State private var runningActionID: String?
 
     let entityBox: HAEntityState
     var presentationStyle: EntityDetailPresentationStyle = .sheet
@@ -72,22 +73,28 @@ struct GenericEntityDetailView: View {
             VStack(spacing: AppSpacing.small) {
                 ForEach(availableActions) { action in
                     Button {
+                        guard runningActionID == nil, !detailState.blocksControlInteraction else { return }
                         if action.fields.isEmpty {
+                            runningActionID = action.id
                             Task {
-                                await homeAssistantService.callService(
-                                    domain: action.domain,
-                                    service: action.service,
-                                    entityID: entity.entityID,
-                                    successTitle: action.displayName
-                                )
+                                await homeAssistantService.runEntityAction(action, entityID: entity.entityID)
+                                runningActionID = nil
                             }
                         } else {
                             selectedAction = action
                         }
                     } label: {
                         HStack(spacing: AppSpacing.medium) {
-                            Image(systemName: "play.fill")
-                                .frame(width: 24)
+                            Group {
+                                if runningActionID == action.id {
+                                    ProgressView()
+                                        .accessibilityLabel("Waiting for Home Assistant")
+                                } else {
+                                    Image(systemName: "play.fill")
+                                        .accessibilityHidden(true)
+                                }
+                            }
+                            .frame(width: 24)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(action.displayName)
                                     .font(.subheadline.weight(.semibold))
@@ -102,7 +109,7 @@ struct GenericEntityDetailView: View {
                         .frame(minHeight: 44)
                     }
                     .buttonStyle(.plain)
-                    .disabled(detailState.blocksControlInteraction)
+                    .disabled(detailState.blocksControlInteraction || runningActionID != nil)
                 }
             }
         }

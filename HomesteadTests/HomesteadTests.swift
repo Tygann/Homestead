@@ -6071,9 +6071,180 @@ struct HomesteadTests {
         await service.activateScene(entityID: "scene.movie_night")
 
         #expect(stateStore.pendingCommand(for: "scene.movie_night") != nil)
-        #expect(service.serviceFeedback?.title == "Scene activated")
+        #expect(service.serviceFeedback?.title == "Scene requested")
         #expect(webSocketClient.callServiceInvocations.last?.domain == "scene")
         #expect(webSocketClient.callServiceInvocations.last?.service == "turn_on")
+    }
+
+    @MainActor
+    @Test func transientActionRejectsDuplicateWhileSendingAndAwaitingStateThenAllowsConfirmedRetry() async throws {
+        let scene = HAEntityDTO(entityID: "scene.movie_night", state: "scening")
+        let store = HAStateStore()
+        store.applySnapshot([scene])
+        let client = StubHAWebSocketClient(states: [scene])
+        client.callServiceDelays["turn_on"] = .milliseconds(180)
+        let service = HomeAssistantService(stateStore: store, client: client,
+            connectionStatus: .connected, mobileAppRegistrationStore: InMemoryHAMobileAppRegistrationStore())
+
+        let first = Task { await service.activateScene(entityID: scene.entityID) }
+        try await waitUntil { client.callServiceInvocations.count == 1 }
+        #expect(service.serviceFeedback == nil)
+        #expect(store.pendingCommand(for: scene.entityID) != nil)
+
+        await service.activateScene(entityID: scene.entityID)
+        #expect(client.callServiceInvocations.count == 1)
+        await first.value
+        #expect(service.serviceFeedback?.title == "Scene requested")
+        await service.activateScene(entityID: scene.entityID)
+        #expect(client.callServiceInvocations.count == 1)
+
+        store.applyLiveStateUpdates([scene])
+        #expect(store.pendingCommand(for: scene.entityID) == nil)
+        await service.activateScene(entityID: scene.entityID)
+        #expect(client.callServiceInvocations.count == 2)
+        await service.disconnect()
+    }
+
+    @MainActor
+    @Test func disconnectedOrNetworkUnavailableCommandsNeverReachHomeAssistant() async {
+        let entity = HAEntityDTO(entityID: "light.kitchen", state: "off")
+        for (status, network) in [(HAConnectionStatus.reconnecting, true), (.connected, false), (.disconnected, true)] {
+            let store = HAStateStore()
+            store.applySnapshot([entity])
+            let client = StubHAWebSocketClient()
+            let service = HomeAssistantService(stateStore: store, client: client, connectionStatus: status,
+                mobileAppRegistrationStore: InMemoryHAMobileAppRegistrationStore(),
+                networkContext: HAConnectionNetworkContext(isNetworkAvailable: network, isLikelyHomeNetwork: false))
+            await service.turnOnLight(entityID: entity.entityID)
+            #expect(!service.canSendEntityCommands)
+            #expect(client.callServiceInvocations.isEmpty)
+            #expect(store.pendingCommand(for: entity.entityID) == nil)
+            #expect(service.serviceFeedback?.title == "Home Assistant not connected")
+        }
+    }
+
+    @MainActor
+    @Test func genericActionValidatesFieldsAndStaysPendingUntilHomeAssistantAcknowledges() async throws {
+        let entity = HAEntityDTO(entityID: "script.example", state: "off")
+        let store = HAStateStore()
+        store.applySnapshot([entity])
+        let client = StubHAWebSocketClient()
+        let service = HomeAssistantService(stateStore: store, client: client, connectionStatus: .connected,
+            mobileAppRegistrationStore: InMemoryHAMobileAppRegistrationStore())
+        let action = HAEntityAction(domain: "script", service: "turn_on", description: HAServiceDescription(
+            name: "Run", fields: [
+                "count": .object(["required": .bool(true), "selector": .object(["number": .object([:])])]),
+                "mode": .object(["required": .bool(true), "selector": .object(["select": .object(["options": .array([.string("quiet"), .string("normal")])])])]),
+                "flag": .object(["required": .bool(true), "selector": .object(["boolean": .object([:])])]),
+                "note": .object([:])
+            ]))
+
+        for input in [[:], ["count": "a", "mode": "quiet"], ["count": "NaN", "mode": "quiet"],
+                      ["count": "2", "mode": "obsolete"]] {
+            let result = await service.runEntityAction(action, entityID: entity.entityID, textValues: input)
+            #expect(!result)
+        }
+        #expect(client.callServiceInvocations.isEmpty)
+        #expect(service.serviceFeedback?.title == "Invalid action values")
+
+        client.callServiceDelays["turn_on"] = .milliseconds(180)
+        let first = Task {
+            await service.runEntityAction(action, entityID: entity.entityID,
+                textValues: ["count": " 2 ", "mode": "quiet", "note": "  "])
+        }
+        try await waitUntil { client.callServiceInvocations.count == 1 }
+        #expect(store.pendingCommand(for: entity.entityID) != nil)
+        #expect(service.serviceFeedback?.style != .success)
+        let duplicate = await service.runEntityAction(action, entityID: entity.entityID,
+            textValues: ["count": "2", "mode": "quiet"])
+        #expect(!duplicate)
+        #expect(client.callServiceInvocations.count == 1)
+        let succeeded = await first.value
+        #expect(succeeded)
+        #expect(client.callServiceInvocations[0].serviceData == ["count": .number(2), "mode": .string("quiet"), "flag": .bool(false)])
+        #expect(service.serviceFeedback?.title == "Run requested")
+        await service.disconnect()
+    }
+
+    @MainActor
+    @Test func disconnectClearsPendingAndDiscardsLateServiceResult() async throws {
+        let entity = HAEntityDTO(entityID: "scene.movie_night", state: "scening")
+        let store = HAStateStore()
+        store.applySnapshot([entity])
+        let client = StubHAWebSocketClient()
+        client.callServiceDelays["turn_on"] = .milliseconds(180)
+        let service = HomeAssistantService(stateStore: store, client: client, connectionStatus: .connected,
+            mobileAppRegistrationStore: InMemoryHAMobileAppRegistrationStore())
+        let send = Task { await service.activateScene(entityID: entity.entityID) }
+        try await waitUntil { client.callServiceInvocations.count == 1 }
+
+        await service.disconnect()
+        #expect(store.pendingCommand(for: entity.entityID) == nil)
+        #expect(service.serviceFeedback == nil)
+        await send.value
+        #expect(store.pendingCommand(for: entity.entityID) == nil)
+        #expect(service.serviceFeedback == nil)
+    }
+
+    @MainActor
+    @Test func overlappingRefreshesShareSnapshotAndPreserveBufferedEventsAfterCallerCancellation() async throws {
+        let initial = HAEntityDTO(entityID: "light.kitchen", state: "off",
+            lastUpdated: Date(timeIntervalSince1970: 100))
+        let updated = HAEntityDTO(entityID: initial.entityID, state: "on",
+            lastUpdated: Date(timeIntervalSince1970: 120))
+        let store = HAStateStore()
+        let client = StubHAWebSocketClient(states: [initial])
+        let service = HomeAssistantService(stateStore: store, client: client,
+            stateCache: HAStateCache(directoryURL: try temporaryTestDirectory()),
+            mobileAppRegistrationStore: InMemoryHAMobileAppRegistrationStore(),
+            authManager: HAOAuthManager(tokenStore: InMemoryHAOAuthTokenStore(credential: testCredential(accessToken: "refresh-race"))),
+            automaticallyRegistersMobileApp: false)
+        await service.connect(baseURLString: "http://homeassistant.local:8123")
+        try await waitUntil { store.hasLoadedInitialSnapshot }
+        let initialFetches = client.fetchStatesCount
+        client.fetchStatesDelay = .milliseconds(200)
+        let first = Task { await service.refreshStates() }
+        try await waitUntil { client.fetchStatesCount == initialFetches + 1 }
+
+        let second = Task { await service.refreshStates() }
+        await Task.yield()
+        await client.emitEvent(HAEventDTO(stateChange: HAStateChangedEventDTO(entityID: initial.entityID,
+            oldState: initial, newState: updated)))
+        first.cancel()
+        await first.value
+        await second.value
+
+        #expect(client.fetchStatesCount == initialFetches + 1)
+        #expect(store.entity(for: initial.entityID)?.state == "on")
+        if case .live = service.dataFreshness {} else {
+            Issue.record("A dismissed refresh caller must not leave freshness stuck in refreshing.")
+        }
+        await service.disconnect()
+    }
+
+    @MainActor
+    @Test func lateOlderAcknowledgementCannotCancelNewerPendingCommandTimeout() async throws {
+        let entity = HAEntityDTO(entityID: "light.kitchen", state: "on")
+        let store = HAStateStore()
+        let client = StubHAWebSocketClient(states: [entity])
+        let service = HomeAssistantService(stateStore: store, client: client,
+            stateCache: HAStateCache(directoryURL: try temporaryTestDirectory()),
+            mobileAppRegistrationStore: InMemoryHAMobileAppRegistrationStore(),
+            authManager: HAOAuthManager(tokenStore: InMemoryHAOAuthTokenStore(credential: testCredential(accessToken: "pending-race"))),
+            automaticallyRegistersMobileApp: false, pendingCommandTimeout: .milliseconds(350))
+        await service.connect(baseURLString: "http://homeassistant.local:8123")
+        try await waitUntil { store.hasLoadedInitialSnapshot }
+        client.callServiceDelays["turn_on"] = .milliseconds(150)
+
+        let older = Task { await service.turnOnLight(entityID: entity.entityID) }
+        try await waitUntil { client.callServiceInvocations.count == 1 }
+        await service.turnOffLight(entityID: entity.entityID)
+        #expect(store.pendingCommand(for: entity.entityID)?.expectedState == "off")
+        await older.value
+        try await waitUntil(timeout: .seconds(2)) { store.pendingCommand(for: entity.entityID) == nil }
+        #expect(service.serviceFeedback?.title == "State not confirmed")
+        #expect(service.serviceFeedback?.message?.contains("before retrying") == true)
+        await service.disconnect()
     }
 
     @MainActor
@@ -6088,6 +6259,7 @@ struct HomesteadTests {
         let service = HomeAssistantService(
             stateStore: stateStore,
             client: webSocketClient,
+            connectionStatus: .connected,
             mobileAppClient: StubHAMobileAppClient(),
             mobileAppRegistrationStore: InMemoryHAMobileAppRegistrationStore(),
             authManager: HAOAuthManager(
@@ -6123,6 +6295,7 @@ struct HomesteadTests {
         let service = HomeAssistantService(
             stateStore: stateStore,
             client: webSocketClient,
+            connectionStatus: .connected,
             mobileAppClient: StubHAMobileAppClient(),
             mobileAppRegistrationStore: InMemoryHAMobileAppRegistrationStore(),
             authManager: HAOAuthManager(
@@ -6283,6 +6456,29 @@ struct HomesteadTests {
     }
 
     @MainActor
+    @Test func updateAllDoesNotContinueSendingAfterItsConnectionIsInterrupted() async throws {
+        let first = HAEntityDTO(entityID: "update.one", state: "on", attributes: ["supported_features": .number(1),
+            "installed_version": .string("1"), "latest_version": .string("2")])
+        let second = HAEntityDTO(entityID: "update.two", state: "on", attributes: ["supported_features": .number(1),
+            "installed_version": .string("1"), "latest_version": .string("2")])
+        let store = HAStateStore()
+        store.applySnapshot([first, second])
+        let registry = HAServiceRegistry(domains: ["update": ["install": HAServiceDescription(name: "Install")]])
+        let client = StubHAWebSocketClient()
+        client.callServiceDelays["install"] = .milliseconds(180)
+        let service = HomeAssistantService(stateStore: store, client: client,
+            connectionStatus: .connected, serviceRegistry: registry,
+            mobileAppRegistrationStore: InMemoryHAMobileAppRegistrationStore())
+        let install = Task { await service.installAvailableUpdates(store.updateEntities) }
+        try await waitUntil { client.callServiceInvocations.count == 1 }
+        await service.disconnect()
+        await install.value
+        #expect(client.callServiceInvocations.count == 1)
+        #expect(store.pendingCommand(for: first.entityID) == nil)
+        #expect(store.pendingCommand(for: second.entityID) == nil)
+    }
+
+    @MainActor
     @Test func updateActionServiceCallsAreGatedByLoadedServiceRegistry() async throws {
         let update = HAEntityDTO(
             entityID: "update.home_assistant_core_update",
@@ -6318,6 +6514,26 @@ struct HomesteadTests {
         #expect(webSocketClient.callServiceInvocations.isEmpty)
         #expect(service.serviceFeedback?.title == "Action unavailable")
         #expect(service.serviceFeedback?.message?.contains("update.install") == true)
+    }
+
+    @MainActor
+    @Test func emptyUpdateListOnlyConfirmsAllInstalledFromLiveVerifiedCurrentStates() {
+        func state(_ statuses: [HAUpdateStatus], loaded: Bool = true,
+                   freshness: HADataFreshness = .live(Date()), connection: HAConnectionStatus = .connected) -> HAUpdateListEmptyState {
+            HAUpdateListEmptyState.resolve(statuses: statuses, hasLoadedSnapshot: loaded,
+                dataFreshness: freshness, connectionStatus: connection)
+        }
+        #expect(state([], loaded: false) == .checking)
+        #expect(state([], connection: .reconnecting) == .unconfirmed)
+        #expect(state([], freshness: .empty) == .unconfirmed)
+        #expect(state([]) == .noEntities)
+        #expect(state([.upToDate]) == .allCurrent)
+        #expect(state([.upToDate], freshness: .cached(Date())) == .unconfirmed)
+        #expect(state([.upToDate], freshness: .refreshing(lastUpdated: Date())) == .checking)
+        #expect(state([.upToDate, .skipped]) == .noActionableUpdates)
+        #expect(state([.unknown, .unavailable]) == .noActionableUpdates)
+        #expect(HAUpdateListEmptyState.resolve(statuses: [.upToDate], hasLoadedSnapshot: true,
+            dataFreshness: .live(Date()), connectionStatus: .connected, isNetworkAvailable: false) == .unconfirmed)
     }
 
     @Test func updateSettingsActionAvailabilityMatchesStatusAndServiceCatalog() throws {
@@ -6779,9 +6995,10 @@ struct HomesteadTests {
 
         #expect(service.connectionStatus == .reconnecting)
         #expect(webSocketClient.didDisconnect)
-        #expect(service.serviceFeedback?.title == "Action failed, reconnecting")
+        #expect(service.serviceFeedback?.title == "Action not confirmed, reconnecting")
         #expect(service.serviceFeedback?.message?.contains("Kitchen Light") == true)
         #expect(service.serviceFeedback?.message?.contains("Homestead is reconnecting") == true)
+        #expect(service.serviceFeedback?.message?.contains("Check the current state after reconnecting before retrying") == true)
     }
 
     @MainActor
@@ -11418,6 +11635,9 @@ final class StubHAWebSocketClient: HAWebSocketClientProtocol {
     private(set) var weatherForecastSubscriptions: [(entityID: String, type: WeatherForecastType)] = []
     private(set) var weatherForecastUnsubscriptions: [Int] = []
     var callServiceError: Error?
+    var callServiceDelays: [String: Duration] = [:]
+    var fetchStatesDelay: Duration?
+    private(set) var fetchStatesCount = 0
     var currentUser: HACurrentUserDTO?
     var states: [HAEntityDTO]
     var entityRegistryEntities: [HAEntityRegistryDisplayDTO] = []
@@ -11518,7 +11738,12 @@ final class StubHAWebSocketClient: HAWebSocketClientProtocol {
     }
 
     func fetchStates() async throws -> [HAEntityDTO] {
-        states
+        fetchStatesCount += 1
+        let snapshot = states
+        if let fetchStatesDelay {
+            try await Task.sleep(for: fetchStatesDelay)
+        }
+        return snapshot
     }
 
     func fetchEntityRegistryForDisplay() async throws -> HAEntityRegistryDisplayResponseDTO {
@@ -11724,6 +11949,9 @@ final class StubHAWebSocketClient: HAWebSocketClientProtocol {
         serviceData: [String: JSONValue]
     ) async throws {
         callServiceInvocations.append((domain, service, entityID, serviceData))
+        if let delay = callServiceDelays[service] {
+            try await Task.sleep(for: delay)
+        }
 
         if let callServiceError {
             throw callServiceError

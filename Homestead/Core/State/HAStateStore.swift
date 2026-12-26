@@ -763,6 +763,12 @@ final class HAStateStore {
         entityBoxesByID[entityID]?.pendingCommand = nil
     }
 
+    func clearAllPendingCommands() {
+        for entityID in Array(pendingCommandsByID.keys) {
+            clearPendingCommand(entityID: entityID)
+        }
+    }
+
     // MARK: - Presentation Helpers
 
     func displayNameForDeviceGroupedEntity(entityID: String) -> String? {

@@ -429,6 +429,28 @@ final class EntityCapabilityProfileTests: XCTestCase {
         XCTAssertEqual(unaffected.operationalState, .live)
     }
 
+    func testOfflineControlStateRemainsBlockedWithMatchingFailureOrPreviouslyLiveData() {
+        let failure = HAServiceFeedback(
+            title: "Action not confirmed, reconnecting",
+            message: "Check the current device state after reconnecting.",
+            style: .failure,
+            entityID: "light.kitchen"
+        )
+        let failed = operationalStatePresentation(connectionStatus: .reconnecting, serviceFeedback: failure)
+        XCTAssertTrue(failed.blocksControlInteraction)
+        XCTAssertEqual(failed.status?.text, "Not Confirmed")
+        XCTAssertEqual(failed.message, failure.message)
+
+        let phases: [HADataFreshness] = [.live(Date(timeIntervalSince1970: 100)), .refreshing(lastUpdated: nil)]
+        for freshness in phases {
+            let offline = operationalStatePresentation(dataFreshness: freshness, connectionStatus: .disconnected)
+            XCTAssertTrue(offline.blocksControlInteraction)
+            XCTAssertEqual(offline.status?.text, "Offline")
+        }
+        let recovered = operationalStatePresentation(serviceFeedback: failure)
+        XCTAssertFalse(recovered.blocksControlInteraction)
+    }
+
     func testNumberEntityMapsEditingConstraintsWithoutRawViewState() throws {
         let dto = HAEntityDTO(
             entityID: "number.target_humidity",
@@ -740,6 +762,7 @@ final class EntityCapabilityProfileTests: XCTestCase {
         let service = HomeAssistantService(
             stateStore: stateStore,
             client: webSocketClient,
+            connectionStatus: .connected,
             mobileAppClient: StubHAMobileAppClient(),
             mobileAppRegistrationStore: InMemoryHAMobileAppRegistrationStore()
         )
